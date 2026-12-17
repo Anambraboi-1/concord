@@ -357,6 +357,24 @@ each asset's rows are also in its audit pack as `activity`.
 | `subject` | TEXT | What was acted on, e.g. `register 3`, `break <key>`, `corporate action 2`. |
 | `detail` | TEXT (JSON) | Action-specific facts, e.g. a file's `sha256` and counts, a sign-off's `status`, a void `reason`. |
 
+### `audit_packs`
+
+Audit packs as they were generated and handed over (migration 17), so the exact pack can be
+downloaded again byte for byte. A trigger refuses any `UPDATE`; rows go only with their asset
+(`ON DELETE CASCADE`) or with the workspace.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | INTEGER | Autoincrement. |
+| `asset_id` | TEXT | FK `assets.id`, cascades. |
+| `period_from`, `period_to` | TEXT | The period the pack covers, as applied. |
+| `sha256` | TEXT | The pack's own content digest (its `sha256` field). |
+| `bytes_sha256` | TEXT | SHA-256 of the stored JSON bytes; checked on every download. |
+| `size` | INTEGER | Length of the JSON in bytes, before compression. |
+| `body` | TEXT | The JSON bytes, gzip-compressed and base64-encoded. |
+| `created_by`, `created_by_id` | TEXT, null | Who archived it. |
+| `created_at` | TEXT | The pack's `generatedAt`. |
+
 ## Control database (`control.db`)
 
 ```mermaid

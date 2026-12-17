@@ -49,6 +49,11 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
 
 ### Added
 
+- Archive a generated audit pack (#580): `POST /api/assets/:id/audit-packs` stores the pack's
+  exact JSON bytes (compressed) with its digest, period, author and time;
+  `GET /api/assets/:id/audit-packs` lists them and `GET /api/assets/:id/audit-packs/:packId`
+  downloads the bytes unchanged. Archived packs are never updated. Schema: `ORG_MIGRATIONS`
+  entry 17 adds the `audit_packs` table.
 - A workspace activity log (#579): watching, unwatching and rebuilding an asset, register,
   journal and instruction imports and deletions, corporate action creation and voiding, sign-offs
   and break assignments each append a row with who did it and when. Read it with
