@@ -49,6 +49,11 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
 
 ### Added
 
+- Archive an asset instead of deleting it (#578): `POST /api/assets/:id/archive` and
+  `/unarchive` (owners only). An archived asset is skipped by `syncAll`, does not count towards
+  the watch limit, and keeps its history, books, runs and exports readable while refusing every
+  change. Unarchiving resumes indexing; after a pause longer than the network keeps events it
+  reports the usual gap message. Schema: `ORG_MIGRATIONS` entry 15 adds `assets.archived_at`.
 - Import preview (dry run) for registers, journals and instructions
   (`POST /api/assets/:id/registers/preview`, `/journal/preview`, `/instructions/preview`): the same
   parser and validation as the real import, with counts, the first parsed rows, the issues and, for
