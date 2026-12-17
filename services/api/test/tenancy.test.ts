@@ -38,6 +38,7 @@ const ORG_MIGRATION_DIGESTS = [
   "106dfc93f9440067a3f7b9045ce7389ea7409440490d9c059e00f90f596e1db5",
   "28743caac6abe8fc9008e045261e93007d585bfe550744169f8ee906c9f722fa",
   "68eccc6266741586b3073cbf879c68fc0ebfd487a2830602ed14c4e57ba1fdac",
+  "93b27f9ca1beb8ae602d4fd6ce1f82732d259ac9ffe82023b76a9feed5ae8dec",
 ];
 const CONTROL_MIGRATION_DIGESTS = ["ba25bc5419cfcc376d2e7ff027845b2da4b789d9c7e966424b70cdfbbb90a422"];
 
@@ -114,6 +115,7 @@ function probes(s: Seeded): Record<string, Probe> {
     "GET /api/assets/:id": p("GET", `/api/assets/${id}`),
     "PATCH /api/assets/:id": p("PATCH", `/api/assets/${id}`, { name: "stolen" }),
     "DELETE /api/assets/:id": p("DELETE", `/api/assets/${id}`),
+    "GET /api/activity": p("GET", `/api/activity?asset=${id}`),
     "POST /api/assets/:id/archive": p("POST", `/api/assets/${id}/archive`),
     "POST /api/assets/:id/unarchive": p("POST", `/api/assets/${id}/unarchive`),
     "POST /api/assets/:id/sync": p("POST", `/api/assets/${id}/sync`),
