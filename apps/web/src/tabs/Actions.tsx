@@ -361,6 +361,94 @@ function NewAction({
   );
 }
 
+function SnapshotSection({ assetCode, action }: { assetCode: string; action: Action }) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const snap = action.snapshot;
+  if (!snap || action.state === "scheduled") return null;
+
+  const holders = snap.holders ?? [];
+  const q = search.trim().toLowerCase();
+  const visible = holders.filter((h) => !q || h.address.toLowerCase().includes(q));
+
+  const downloadSnapshotCsv = () => {
+    const lines = ["address,units", ...visible.map((h) => `${h.address},${h.units}`)];
+    const blob = new Blob([lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${assetCode}-action-${action.id}-snapshot-ledger-${snap.ledger}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <Section
+      title={`Snapshot (${snap.holderCount} ${snap.holderCount === 1 ? "holder" : "holders"})`}
+      aside={
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted">
+            Ledger {snap.ledger} · {when(snap.takenAt)}
+          </span>
+          {holders.length > 0 && (
+            <Button type="button" onClick={downloadSnapshotCsv}>
+              Download CSV
+            </Button>
+          )}
+          <Button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+            {open ? "Hide" : "Show"}
+          </Button>
+        </div>
+      }
+    >
+      {open &&
+        (holders.length === 0 ? (
+          <p className="text-[13px] text-muted">No snapshot holders recorded for this action.</p>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search address…"
+                aria-label="Search snapshot holders"
+                className={`${inputClass} w-64`}
+              />
+              <span className="text-xs text-muted">
+                {visible.length} of {holders.length} holders
+              </span>
+            </div>
+            <TableWrap>
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Holder</th>
+                    <th className="r">Units</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((h) => (
+                    <tr key={h.address}>
+                      <td>
+                        <Addr value={h.address} />
+                      </td>
+                      <td className="r">
+                        <Units value={h.units} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableWrap>
+          </div>
+        ))}
+    </Section>
+  );
+}
+
 function ActionTerms({ action, assets }: { action: Action; assets: AssetSummary[] }) {
   const p = action.params ?? {};
   const str = (k: string) => (typeof p[k] === "string" || typeof p[k] === "number" ? String(p[k]) : undefined);
@@ -558,6 +646,7 @@ function Detail({
           by itself once it does.
         </Notice>
       )}
+      <SnapshotSection assetCode={asset.code} action={action} />
       {res && (
         <>
           <WarningList warnings={res.warnings} />
