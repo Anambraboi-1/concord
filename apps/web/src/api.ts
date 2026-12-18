@@ -118,6 +118,17 @@ export interface Issue {
   message: string;
 }
 
+export interface ImportedInstruction {
+  ref: string;
+  type: "authorize" | "freeze" | "unfreeze" | "clawback";
+  account: string;
+  issuedAt: string;
+  approvedBy?: string | null;
+  units?: string | null;
+  reason?: string | null;
+  matched?: boolean;
+}
+
 export interface RegisterFile {
   id: number;
   asOf: string;
