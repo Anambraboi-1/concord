@@ -38,6 +38,88 @@ export function findDuplicateRegister(digest: string, registers: RegisterFile[])
   return registers.find((r) => r.sha256.toLowerCase() === target);
 }
 
+const HOLDER_ID_ALIASES = new Set(["holder_id", "holderid", "investor_id", "shareholder_id", "id"]);
+const UNITS_ALIASES = new Set(["units", "balance", "shares", "quantity", "amount"]);
+const CONCORD_FIELDS = [
+  { key: "holder_id", label: "Holder ID", required: true },
+  { key: "units", label: "Units", required: true },
+  { key: "holder_name", label: "Holder name", required: false },
+  { key: "account", label: "Stellar account", required: false },
+  { key: "status", label: "Status", required: false },
+] as const;
+
+function parseFirstCsvRow(text: string): string[] {
+  const line = text.replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0] ?? "";
+  const out: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      out.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  out.push(cur.trim());
+  return out.filter((h) => h.length > 0);
+}
+
+function headersNeedMapping(headers: string[]): boolean {
+  const norm = headers.map((h) =>
+    h
+      .trim()
+      .toLowerCase()
+      .replace(/[\s-]+/g, "_"),
+  );
+  const hasId = norm.some((h) => HOLDER_ID_ALIASES.has(h));
+  const hasUnits = norm.some((h) => UNITS_ALIASES.has(h));
+  return !(hasId && hasUnits);
+}
+
+function rewriteCsvHeaders(csv: string, headers: string[], mapping: Record<string, string>): string {
+  const reverse = new Map<string, string>();
+  for (const [concordField, sourceHeader] of Object.entries(mapping)) {
+    if (sourceHeader) reverse.set(sourceHeader, concordField);
+  }
+  const rewritten = headers.map((h) => reverse.get(h) ?? h).join(",");
+  const nl = csv.indexOf("\n");
+  if (nl === -1) return rewritten;
+  const lineEnd = nl > 0 && csv[nl - 1] === "\r" ? "\r\n" : "\n";
+  return rewritten + lineEnd + csv.slice(nl + 1);
+}
+
+function loadSavedMapping(assetId: string): Record<string, string> {
+  try {
+    const raw = window.localStorage.getItem(`concord:csv-map:${assetId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveMapping(assetId: string, mapping: Record<string, string>): void {
+  try {
+    window.localStorage.setItem(`concord:csv-map:${assetId}`, JSON.stringify(mapping));
+  } catch {
+    // Storage unavailable (private browsing / quota); ignore safely.
+  }
+}
+
 function nowLocal(): string {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -66,6 +148,10 @@ function Imports({
   const [jrFile, setJrFile] = useState<{ name: string; size: number }>();
   const [regPreviewCsv, setRegPreviewCsv] = useState<string>();
   const [jrPreviewCsv, setJrPreviewCsv] = useState<string>();
+  const [detectedHeaders, setDetectedHeaders] = useState<string[]>([]);
+  const [needsMap, setNeedsMap] = useState(false);
+  const [colMap, setColMap] = useState<Record<string, string>>({});
+  const [rememberMap, setRememberMap] = useState(true);
   const reg = useAction();
   const jr = useAction();
   const [journalNote, setJournalNote] = useState<string>();
@@ -80,11 +166,20 @@ function Imports({
         onSubmit={(e) => {
           e.preventDefault();
           void reg.run(async () => {
-            const csv = await readFile(register.current?.files?.[0]);
+            let csv = await readFile(register.current?.files?.[0]);
+            if (needsMap) {
+              if (!colMap.holder_id || !colMap.units) {
+                throw new Error("Map both Holder ID and Units columns before importing.");
+              }
+              csv = rewriteCsvHeaders(csv, detectedHeaders, colMap);
+              if (rememberMap) saveMapping(asset.id, colMap);
+            }
             const out = await api<{ run: Run | null }>(`/assets/${asset.id}/registers`, {
               body: { csv, asOf: localToIso(asOf), source: register.current?.files?.[0]?.name },
             });
             setDuplicate(undefined);
+            setNeedsMap(false);
+            setDetectedHeaders([]);
             onDone(out.run?.id);
           });
         }}
@@ -106,6 +201,26 @@ function Imports({
                 void readFile(f)
                   .then(setRegPreviewCsv)
                   .catch(() => setRegPreviewCsv(undefined));
+              setNeedsMap(false);
+              setDetectedHeaders([]);
+              if (f)
+                void readFile(f)
+                  .then((text) => {
+                    const headers = parseFirstCsvRow(text);
+                    if (headers.length > 0 && headersNeedMapping(headers)) {
+                      setDetectedHeaders(headers);
+                      setNeedsMap(true);
+                      const saved = loadSavedMapping(asset.id);
+                      const initial: Record<string, string> = {};
+                      for (const field of CONCORD_FIELDS) {
+                        if (saved[field.key] && headers.includes(saved[field.key]!)) {
+                          initial[field.key] = saved[field.key]!;
+                        }
+                      }
+                      setColMap(initial);
+                    }
+                  })
+                  .catch(() => setNeedsMap(false));
               setDuplicate(undefined);
               if (!f || registers.length === 0) return;
               void readFile(f)
@@ -145,6 +260,37 @@ function Imports({
           </div>
         )}
         {regPreviewCsv && <CsvPreview kind="register" csv={regPreviewCsv} decimals={asset.decimals} />}
+        {needsMap && (
+          <div className="flex flex-col gap-2 rounded border border-line bg-sunken p-3 text-[13px]">
+            <p className="font-medium">Map CSV columns</p>
+            <p className="text-xs text-muted">
+              This file's headers do not match Concord's default names. Choose which column corresponds to each field.
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {CONCORD_FIELDS.map((field) => (
+                <Field key={field.key} label={`${field.label}${field.required ? " *" : ""}`}>
+                  <select
+                    value={colMap[field.key] ?? ""}
+                    onChange={(e) => setColMap((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                    className={inputClass}
+                    required={field.required}
+                  >
+                    <option value="">— Not mapped —</option>
+                    {detectedHeaders.map((h) => (
+                      <option key={h} value={h}>
+                        {h}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              ))}
+            </div>
+            <label className="flex items-center gap-2 text-xs text-muted">
+              <input type="checkbox" checked={rememberMap} onChange={(e) => setRememberMap(e.target.checked)} />
+              Remember this mapping for {asset.code} in this browser
+            </label>
+          </div>
+        )}
         <TemplateLink kind="register" />
         <Field label="Register as of" hint={`Chain holdings are taken at this instant. ${LOCAL_TIME_HINT}`}>
           <input
