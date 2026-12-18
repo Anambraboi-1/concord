@@ -24,6 +24,14 @@ import {
   when,
 } from "../ui";
 
+interface ActionPreviewResult {
+  holderCount: number;
+  expectedTotal: string;
+  flowAsset?: { code: string };
+  usingCurrentHoldings?: boolean;
+  lines: Array<{ address: string; basis: string; expected: string }>;
+}
+
 export interface NewActionErrors {
   record?: string;
   until?: string;
@@ -117,7 +125,25 @@ function NewAction({
     typeof params.den === "string" || typeof params.den === "number" ? String(params.den) : "1",
   );
   const [fieldErrors, setFieldErrors] = useState<NewActionErrors>({});
+  const [previewData, setPreviewData] = useState<ActionPreviewResult>();
   const { busy, error, run } = useAction();
+  const preview = useAction();
+
+  const buildBody = () => {
+    const body: Record<string, unknown> = { type, recordTime: localToIso(record) };
+    if (label.trim()) body.label = label.trim();
+    if (until) body.windowTo = localToIso(until);
+    if (type === "dividend") {
+      body.ratePerUnit = rate.trim();
+      body.payAsset = payAsset;
+      if (payer.trim()) body.payer = payer.trim();
+    } else {
+      body.num = num;
+      body.den = den;
+    }
+    return body;
+  };
+
   return (
     <form
       className="flex flex-col gap-4 rounded border border-line bg-surface p-4"
@@ -128,17 +154,7 @@ function NewAction({
         setFieldErrors(errs);
         if (Object.keys(errs).length > 0) return;
         void run(async () => {
-          const body: Record<string, unknown> = { type, recordTime: localToIso(record) };
-          if (label.trim()) body.label = label.trim();
-          if (until) body.windowTo = localToIso(until);
-          if (type === "dividend") {
-            body.ratePerUnit = rate.trim();
-            body.payAsset = payAsset;
-            if (payer.trim()) body.payer = payer.trim();
-          } else {
-            body.num = num;
-            body.den = den;
-          }
+          const body = buildBody();
           if (initial) {
             const updated = await api<Action>(`/actions/${initial.id}`, { method: "PATCH", body });
             onDone(updated.id ?? initial.id);
@@ -262,7 +278,8 @@ function NewAction({
         <input value={label} onChange={(e) => setLabel(e.target.value)} className={inputClass} />
       </Field>
       {error && <ErrorNote message={error} />}
-      <div className="flex gap-2">
+      {preview.error && <ErrorNote message={preview.error} />}
+      <div className="flex flex-wrap gap-2">
         <Button variant="primary" busy={busy} type="submit">
           {initial ? "Save and reconcile" : "Snapshot and reconcile"}
         </Button>
@@ -271,7 +288,75 @@ function NewAction({
             Cancel
           </Button>
         )}
+        <Button
+          type="button"
+          busy={preview.busy}
+          onClick={() => {
+            setPreviewData(undefined);
+            void preview.run(async () => {
+              const res = await api<ActionPreviewResult>(`/assets/${asset.id}/actions/preview`, {
+                method: "POST",
+                body: buildBody(),
+              });
+              setPreviewData(res);
+            });
+          }}
+        >
+          Preview
+        </Button>
       </div>
+      {previewData && (
+        <div className="flex flex-col gap-3 rounded border border-line bg-sunken p-3">
+          {(previewData.usingCurrentHoldings || (record && Date.parse(record) > Date.now())) && (
+            <Notice>
+              The record time has not been reached yet; this preview uses current holdings and does not save the action.
+            </Notice>
+          )}
+          <Figures
+            items={[
+              {
+                label: `Total expected${previewData.flowAsset ? ` (${previewData.flowAsset.code})` : ""}`,
+                value: <Units value={previewData.expectedTotal} />,
+              },
+              { label: "Holders", value: previewData.holderCount },
+            ]}
+          />
+          {previewData.lines.length > 0 && (
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-muted">Five largest entitlements (dry run — not saved)</p>
+              <TableWrap>
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>Holder</th>
+                      <th className="r">Record holding</th>
+                      <th className="r">Expected</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[...previewData.lines]
+                      .sort((a, b) => Number(b.expected) - Number(a.expected))
+                      .slice(0, 5)
+                      .map((l) => (
+                        <tr key={l.address}>
+                          <td>
+                            <Addr value={l.address} />
+                          </td>
+                          <td className="r">
+                            <Units value={l.basis} />
+                          </td>
+                          <td className="r">
+                            <Units value={l.expected} />
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+            </div>
+          )}
+        </div>
+      )}
     </form>
   );
 }
