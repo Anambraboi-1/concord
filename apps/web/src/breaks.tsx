@@ -1,7 +1,20 @@
 import { useState } from "react";
-import { api, type Break } from "./api";
+import { api, type Break, type ChainEvent } from "./api";
 import { useMe } from "./session";
-import { Addr, Button, ErrorNote, Field, StatusBadge, TableWrap, Tx, Units, inputClass, useAction, when } from "./ui";
+import {
+  Addr,
+  Button,
+  ErrorNote,
+  Field,
+  StatusBadge,
+  TableWrap,
+  Tx,
+  Units,
+  inputClass,
+  useAction,
+  useLoad,
+  when,
+} from "./ui";
 
 const LABELS: Record<string, string> = {
   QUANTITY_MISMATCH: "Quantity mismatch",
@@ -24,6 +37,99 @@ const LABELS: Record<string, string> = {
   INSTRUCTION_IN_FUTURE: "Instruction dated in the future",
 };
 
+function BreakEvents({ assetId, item }: { assetId: string; item: Break }) {
+  const query = item.address
+    ? `address=${encodeURIComponent(item.address)}&limit=10`
+    : item.txHash
+      ? `txHash=${encodeURIComponent(item.txHash)}&limit=10`
+      : null;
+
+  const events = useLoad(
+    () => (query ? api<ChainEvent[]>(`/assets/${assetId}/events?${query}`) : Promise.resolve([])),
+    [assetId, query],
+  );
+
+  const hasContext = Boolean(
+    item.holderIds?.length || item.registerUnits || item.chainUnits || item.expected || item.observed,
+  );
+
+  return (
+    <div className="flex flex-col gap-2 border-t border-line pt-3">
+      {hasContext && (
+        <dl className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
+          {item.holderIds && item.holderIds.length > 0 && (
+            <div className="flex gap-1.5">
+              <dt className="text-muted">Register holders:</dt>
+              <dd className="num">{item.holderIds.join(", ")}</dd>
+            </div>
+          )}
+          {item.registerUnits !== undefined && item.registerUnits !== null && (
+            <div className="flex gap-1.5">
+              <dt className="text-muted">Register units:</dt>
+              <dd>
+                <Units value={item.registerUnits} />
+              </dd>
+            </div>
+          )}
+          {item.chainUnits !== undefined && item.chainUnits !== null && (
+            <div className="flex gap-1.5">
+              <dt className="text-muted">Chain units:</dt>
+              <dd>
+                <Units value={item.chainUnits} />
+              </dd>
+            </div>
+          )}
+          {item.expected !== undefined && (
+            <div className="flex gap-1.5">
+              <dt className="text-muted">Expected:</dt>
+              <dd>
+                <Units value={item.expected} />
+              </dd>
+            </div>
+          )}
+          {item.observed !== undefined && (
+            <div className="flex gap-1.5">
+              <dt className="text-muted">Observed:</dt>
+              <dd>
+                <Units value={item.observed} />
+              </dd>
+            </div>
+          )}
+        </dl>
+      )}
+      {query && (
+        <div className="flex flex-col gap-1.5">
+          <h4 className="text-xs font-medium text-muted">Recent on-chain events</h4>
+          {events.loading && !events.data && <p className="text-xs text-muted">Loading events…</p>}
+          {events.error && <ErrorNote message={events.error} />}
+          {events.data && events.data.length === 0 && (
+            <p className="text-xs text-muted">No recent on-chain events found for this break.</p>
+          )}
+          {events.data && events.data.length > 0 && (
+            <ul className="flex flex-col gap-1 text-xs">
+              {events.data.map((ev, idx) => (
+                <li
+                  key={`${ev.txHash}-${ev.ledger}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded border border-line bg-surface px-2 py-1"
+                >
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium capitalize">{ev.kind}</span>
+                    {ev.units && <Units value={ev.units} />}
+                    <span className="text-muted">
+                      ledger {ev.ledger} · {when(ev.closedAt)}
+                    </span>
+                  </span>
+                  <Tx hash={ev.txHash} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function SignOff({ assetId, item, onDone }: { assetId: string; item: Break; onDone: () => void }) {
   const me = useMe();
   const [note, setNote] = useState(item.note ?? "");
@@ -31,7 +137,8 @@ function SignOff({ assetId, item, onDone }: { assetId: string; item: Break; onDo
   // Who signed is taken from the session on the server; nothing typed here can change it.
   const save = (status: Break["status"]) =>
     run(async () => {
-      if (status !== "open" && !note.trim()) throw new Error("Write a note first: it is what an auditor reads beside this sign-off.");
+      if (status !== "open" && !note.trim())
+        throw new Error("Write a note first: it is what an auditor reads beside this sign-off.");
       await api(`/assets/${assetId}/notes`, {
         method: "PUT",
         body: { scope: item.noteScope, key: item.key, fingerprint: item.fingerprint, status, note },
@@ -46,7 +153,10 @@ function SignOff({ assetId, item, onDone }: { assetId: string; item: Break; onDo
           The figures changed after the last sign-off, so this break reopened. The earlier note is kept below.
         </p>
       )}
-      <Field label="Note" hint={`Required to acknowledge or resolve. Kept in the audit export, signed as ${me.user.name} (${me.user.email}).`}>
+      <Field
+        label="Note"
+        hint={`Required to acknowledge or resolve. Kept in the audit export, signed as ${me.user.name} (${me.user.email}).`}
+      >
         <textarea
           value={note}
           onChange={(e) => setNote(e.target.value)}
@@ -99,7 +209,10 @@ function SignOff({ assetId, item, onDone }: { assetId: string; item: Break; onDo
                   (entry.fingerprint !== undefined && entry.fingerprint !== item.fingerprint) ||
                   (item.noteStale && idx === 0 && entry.stale !== false);
                 return (
-                  <li key={`${entry.at}-${entry.author}-${idx}`} className="flex flex-col gap-1 rounded border border-line bg-surface p-2 text-xs">
+                  <li
+                    key={`${entry.at}-${entry.author}-${idx}`}
+                    className="flex flex-col gap-1 rounded border border-line bg-surface p-2 text-xs"
+                  >
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge status={entry.status} />
                       <span className="font-medium">{entry.author}</span>
@@ -113,6 +226,7 @@ function SignOff({ assetId, item, onDone }: { assetId: string; item: Break; onDo
           </ol>
         </div>
       )}
+      <BreakEvents assetId={assetId} item={item} />
     </div>
   );
 }
@@ -276,7 +390,12 @@ export function BreakTable({ assetId, breaks, onChange }: { assetId: string; bre
                 <Button
                   type="button"
                   busy={bulkBusy}
-                  onClick={() => void runBulk(lastStatus, failures.map((f) => f.item))}
+                  onClick={() =>
+                    void runBulk(
+                      lastStatus,
+                      failures.map((f) => f.item),
+                    )
+                  }
                 >
                   Retry {failures.length} failed
                 </Button>
