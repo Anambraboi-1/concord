@@ -180,6 +180,7 @@ Coverage, the accessibility checks and the browser smoke test run only on the
 - [`docs/MAINTAINERS.md`](./docs/MAINTAINERS.md): triage, merge and release rules.
 - [`docs/contributing/review-checklist.md`](./docs/contributing/review-checklist.md): what reviewers check on every pull request.
 - [`docs/contributing/web-dev.md`](./docs/contributing/web-dev.md): running the dashboard locally against testnet or a fake chain.
+- [`docs/contributing/web-tab.md`](./docs/contributing/web-tab.md): adding a tab to the asset page of the dashboard.
 - [`docs/browser-support.md`](./docs/browser-support.md): browser requirements and fallback behaviours.
 - [`docs/web-routes.md`](./docs/web-routes.md): dashboard route paths, URL query parameters and safe deep-link sharing.
 - [`docs/web-errors.md`](./docs/web-errors.md): how server errors reach the dashboard: each status, `ApiError`, the 401 sign-out event, the `x-concord-org` stale-tab guard and `retry-after`.
