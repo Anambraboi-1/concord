@@ -32,7 +32,7 @@ import {
 
 const NETWORK_LABEL: Record<Network, string> = { mainnet: "Mainnet", testnet: "Testnet" };
 
-function AssetSettings({ asset, onChange, onClose }: { asset: AssetSummary; onChange: () => void; onClose: () => void }) {
+export function AssetSettings({ asset, onChange, onClose }: { asset: AssetSummary; onChange: () => void; onClose: () => void }) {
   const me = useMe();
   const [name, setName] = useState(asset.name);
   const [ignore, setIgnore] = useState(asset.ignore.join("\n"));
