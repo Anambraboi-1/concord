@@ -218,6 +218,13 @@ export interface RunLine {
   matched: boolean;
 }
 
+export interface MovementMatch {
+  ref: string;
+  eventId: string;
+  txHash: string;
+  by: "tx_hash" | "attributes";
+}
+
 export interface Run {
   id: number;
   asOf: string;
@@ -241,7 +248,14 @@ export interface Run {
     breakCount: number;
   };
   lines: RunLine[];
-  movement: { from: string | null; to: string; events: number; entries: number; matched: number } | null;
+  movement: {
+    from: string | null;
+    to: string;
+    events: number;
+    entries: number;
+    matched: number;
+    matches?: MovementMatch[];
+  } | null;
   breaks: Break[];
   openBreaks: number;
 }
