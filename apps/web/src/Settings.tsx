@@ -2,7 +2,20 @@ import { useState } from "react";
 import { api, type Me, type Role, type Team } from "./api";
 import { Password, googleError } from "./Auth";
 import { useMe, useSession } from "./session";
-import { Badge, Button, ErrorNote, Field, LinkButton, Section, Skeleton, TableWrap, inputClass, useAction, useLoad, when } from "./ui";
+import {
+  Badge,
+  Button,
+  ErrorNote,
+  Field,
+  LinkButton,
+  Section,
+  Skeleton,
+  TableWrap,
+  inputClass,
+  useAction,
+  useLoad,
+  when,
+} from "./ui";
 
 function Saved({ text }: { text: string | undefined }) {
   return text ? (
@@ -32,6 +45,10 @@ function Account({ notice }: { notice?: string | undefined }) {
     return undefined;
   }
 
+  const [newEmail, setNewEmail] = useState("");
+  const [emailPassword, setEmailPassword] = useState("");
+  const [emailSaved, setEmailSaved] = useState<string>();
+  const saveEmail = useAction();
   return (
     <Section title="Your account">
       <dl className="grid max-w-xl grid-cols-[120px_1fr] gap-y-2 text-[13px]">
@@ -138,7 +155,12 @@ function Account({ notice }: { notice?: string | undefined }) {
         }}
       >
         {me.user.hasPassword && <Password label="Current password" value={current} onChange={setCurrent} />}
-        <Password label={me.user.hasPassword ? "New password" : "Set a password"} value={next} onChange={setNext} fresh />
+        <Password
+          label={me.user.hasPassword ? "New password" : "Set a password"}
+          value={next}
+          onChange={setNext}
+          fresh
+        />
         {save.error && <ErrorNote message={save.error} />}
         <Saved text={saved} />
         <div>
@@ -146,6 +168,56 @@ function Account({ notice }: { notice?: string | undefined }) {
             {me.user.hasPassword ? "Change password" : "Set password"}
           </Button>
         </div>
+      </form>
+      <form
+        className="flex max-w-sm flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setEmailSaved(undefined);
+          void saveEmail
+            .run(async () => {
+              await api("/auth/email", {
+                method: "PATCH",
+                body: { email: newEmail.trim(), password: emailPassword },
+              });
+              await adopt();
+            })
+            .then((ok) => {
+              if (!ok) return;
+              setNewEmail("");
+              setEmailPassword("");
+              setEmailSaved("Email address updated.");
+            });
+        }}
+      >
+        <h3 className="text-[13px] font-medium">Change email</h3>
+        <Field label="New email address">
+          <input
+            type="email"
+            value={newEmail}
+            onChange={(e) => setNewEmail(e.target.value)}
+            placeholder={me.user.email}
+            className={inputClass}
+            required
+          />
+        </Field>
+        <Password label="Current password" value={emailPassword} onChange={setEmailPassword} />
+        <p className="text-[12px] text-muted">
+          {me.user.hasGoogle
+            ? "Changing to a different address disconnects Google sign-in; you will need to reconnect it after saving. "
+            : "If you use Google sign-in, changing to a different address requires reconnecting Google. "}
+          Pending invitations sent to your old address are not affected.
+        </p>
+        {saveEmail.error && <ErrorNote message={saveEmail.error} />}
+        <Saved text={emailSaved} />
+        <div>
+          <Button busy={saveEmail.busy} type="submit" disabled={!me.user.hasPassword}>
+            Change email
+          </Button>
+        </div>
+        {!me.user.hasPassword && (
+          <p className="text-[12px] text-muted">Set a password above before changing your email address.</p>
+        )}
       </form>
       {config.google && !me.user.hasGoogle && (
         <div className="flex max-w-xl flex-col items-start gap-2">
@@ -182,7 +254,13 @@ function InviteForm({ onDone }: { onDone: () => void }) {
       >
         <div className="min-w-[240px] flex-1">
           <Field label="Invite by email">
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} required />
+            <input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className={inputClass}
+              required
+            />
           </Field>
         </div>
         <Field label="Role">
@@ -203,7 +281,13 @@ function InviteForm({ onDone }: { onDone: () => void }) {
             shown again.
           </p>
           <div className="flex flex-wrap gap-2">
-            <input readOnly value={link.url} onFocus={(e) => e.currentTarget.select()} aria-label="Invitation link" className={`${inputClass} num min-w-0 flex-1`} />
+            <input
+              readOnly
+              value={link.url}
+              onFocus={(e) => e.currentTarget.select()}
+              aria-label="Invitation link"
+              className={`${inputClass} num min-w-0 flex-1`}
+            />
             <Button
               onClick={() => {
                 void navigator.clipboard
@@ -270,7 +354,11 @@ function TeamSection() {
                           aria-label={`Role of ${m.name}`}
                           value={m.role}
                           disabled={act.busy}
-                          onChange={(e) => void change(() => api(`/org/members/${m.id}`, { method: "PATCH", body: { role: e.target.value } }))}
+                          onChange={(e) =>
+                            void change(() =>
+                              api(`/org/members/${m.id}`, { method: "PATCH", body: { role: e.target.value } }),
+                            )
+                          }
                           className={`${inputClass} w-auto`}
                         >
                           <option value="member">Member</option>
@@ -282,8 +370,9 @@ function TeamSection() {
                     </td>
                     <td className="whitespace-nowrap text-[13px] text-muted">{m.joinedAt.slice(0, 10)}</td>
                     <td className="r">
-                      {owner && !self && (
-                        confirmRemoveId === m.id ? (
+                      {owner &&
+                        !self &&
+                        (confirmRemoveId === m.id ? (
                           <div className="flex min-w-0 flex-col items-start gap-3 py-2">
                             <div className="max-w-xs text-left text-[13px] leading-relaxed">
                               <p className="font-medium">Remove {m.name}?</p>
@@ -303,23 +392,16 @@ function TeamSection() {
                               >
                                 Confirm
                               </Button>
-                              <Button
-                                disabled={act.busy}
-                                onClick={() => setConfirmRemoveId(null)}
-                              >
+                              <Button disabled={act.busy} onClick={() => setConfirmRemoveId(null)}>
                                 Cancel
                               </Button>
                             </div>
                           </div>
                         ) : (
-                          <Button
-                            busy={act.busy}
-                            onClick={() => setConfirmRemoveId(m.id)}
-                          >
+                          <Button busy={act.busy} onClick={() => setConfirmRemoveId(m.id)}>
                             Remove
                           </Button>
-                        )
-                      )}
+                        ))}
                       {self && me.orgs.length > 1 && (
                         <Button
                           busy={act.busy}
@@ -359,7 +441,10 @@ function TeamSection() {
                   <td className="text-[13px] capitalize">{i.role}</td>
                   <td className="whitespace-nowrap text-[13px] text-muted">{when(i.expiresAt)}</td>
                   <td className="r">
-                    <Button busy={act.busy} onClick={() => void change(() => api(`/org/invites/${i.id}`, { method: "DELETE" }))}>
+                    <Button
+                      busy={act.busy}
+                      onClick={() => void change(() => api(`/org/invites/${i.id}`, { method: "DELETE" }))}
+                    >
                       Withdraw
                     </Button>
                   </td>
@@ -423,7 +508,13 @@ function Workspace() {
           }}
         >
           <Field label="Name">
-            <input value={name} onChange={(e) => setName(e.target.value)} className={inputClass} maxLength={80} required />
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className={inputClass}
+              maxLength={80}
+              required
+            />
           </Field>
           {rename.error && <ErrorNote message={rename.error} />}
           <Saved text={saved} />
@@ -461,7 +552,13 @@ function Workspace() {
               }}
             >
               <Field label={`Type "${me.org.name}" to confirm`}>
-                <input value={confirm} onChange={(e) => setConfirm(e.target.value)} className={inputClass} autoFocus required />
+                <input
+                  value={confirm}
+                  onChange={(e) => setConfirm(e.target.value)}
+                  className={inputClass}
+                  autoFocus
+                  required
+                />
               </Field>
               {remove.error && <ErrorNote message={remove.error} />}
               <div className="flex gap-2">
@@ -589,7 +686,11 @@ export function Settings({ query }: { query: URLSearchParams }) {
         <h1 className="text-xl font-semibold tracking-tight">Settings</h1>
       </header>
       {error && <ErrorNote message={error} />}
-      <Account notice={query.get("linked") === "google" ? "Google is connected. You can sign in with it from now on." : undefined} />
+      <Account
+        notice={
+          query.get("linked") === "google" ? "Google is connected. You can sign in with it from now on." : undefined
+        }
+      />
       <SessionsSection />
       <TeamSection />
       <Workspace />
