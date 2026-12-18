@@ -161,6 +161,15 @@ export interface Overview {
   assets: AssetSummary[];
 }
 
+export interface BreakHistoryEntry {
+  status: "open" | "acknowledged" | "resolved";
+  note: string;
+  author: string;
+  at: string;
+  stale?: boolean;
+  fingerprint?: string;
+}
+
 export interface Break {
   scope: string;
   type: string;
@@ -184,6 +193,7 @@ export interface Break {
   noteAuthor: string | null;
   noteAt: string | null;
   noteStale: boolean;
+  history?: BreakHistoryEntry[];
 }
 
 export interface RunLine {
