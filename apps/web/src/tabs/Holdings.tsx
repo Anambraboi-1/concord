@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { api, type AssetSummary, type Holdings as HoldingsData } from "../api";
+import { downloadCsv, serializeCsv } from "../csv";
 import {
   Addr,
   Badge,
+  Button,
   Empty,
   ErrorNote,
   Field,
@@ -21,6 +23,19 @@ import {
 
 type HoldingSort = "units" | "share" | "status";
 type StatusFilter = "all" | "active" | "frozen" | "not_seen" | "off_register";
+
+export function holdingsToCsv(holders: HoldingsData["holders"]): string {
+  return serializeCsv(
+    ["address", "units", "share", "status", "off_register"],
+    holders.map((h) => [
+      h.address,
+      h.units,
+      `${h.share.toFixed(2)}%`,
+      h.status ?? "not_seen",
+      h.ignored ? "yes" : "no",
+    ]),
+  );
+}
 
 export function Holdings({ asset }: { asset: AssetSummary }) {
   const [asOf, setAsOf] = useState("");
@@ -70,10 +85,28 @@ export function Holdings({ asset }: { asset: AssetSummary }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="max-w-xs">
-        <Field label="As of" hint={`Empty shows the latest indexed ledger. ${LOCAL_TIME_HINT}`}>
-          <input type="datetime-local" value={asOf} onChange={(e) => setAsOf(e.target.value)} className={inputClass} />
-        </Field>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="max-w-xs">
+          <Field label="As of" hint={`Empty shows the latest indexed ledger. ${LOCAL_TIME_HINT}`}>
+            <input
+              type="datetime-local"
+              value={asOf}
+              onChange={(e) => setAsOf(e.target.value)}
+              className={inputClass}
+            />
+          </Field>
+        </div>
+        {data && data.holders.length > 0 && (
+          <Button
+            type="button"
+            onClick={() => {
+              const stamp = (data.asOf ?? "latest").replace(/[:.]/g, "-");
+              downloadCsv(`${asset.code}-holdings-${stamp}.csv`, holdingsToCsv(data.holders));
+            }}
+          >
+            Download CSV
+          </Button>
+        )}
       </div>
       {error && <ErrorNote message={error} />}
       {loading && !data && <Skeleton rows={8} />}
@@ -81,9 +114,9 @@ export function Holdings({ asset }: { asset: AssetSummary }) {
         <>
           {data.incomplete.length > 0 && (
             <Notice>
-              {data.incomplete.length} {data.incomplete.length === 1 ? "holder has" : "holders have"} a negative
-              derived balance: the asset has history from before the indexed range. Rebuild its history from the
-              asset's Settings to take fresh opening balances.
+              {data.incomplete.length} {data.incomplete.length === 1 ? "holder has" : "holders have"} a negative derived
+              balance: the asset has history from before the indexed range. Rebuild its history from the asset's
+              Settings to take fresh opening balances.
             </Notice>
           )}
           <Figures
@@ -135,17 +168,29 @@ export function Holdings({ asset }: { asset: AssetSummary }) {
                     <tr>
                       <th>Address</th>
                       <th className="r" aria-sort={ariaSort("units")}>
-                        <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("units")}>
+                        <button
+                          type="button"
+                          className="font-medium hover:underline"
+                          onClick={() => toggleSort("units")}
+                        >
                           Units{sortArrow("units")}
                         </button>
                       </th>
                       <th className="r" aria-sort={ariaSort("share")}>
-                        <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("share")}>
+                        <button
+                          type="button"
+                          className="font-medium hover:underline"
+                          onClick={() => toggleSort("share")}
+                        >
                           Share{sortArrow("share")}
                         </button>
                       </th>
                       <th aria-sort={ariaSort("status")}>
-                        <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("status")}>
+                        <button
+                          type="button"
+                          className="font-medium hover:underline"
+                          onClick={() => toggleSort("status")}
+                        >
                           Status{sortArrow("status")}
                         </button>
                       </th>
@@ -164,7 +209,13 @@ export function Holdings({ asset }: { asset: AssetSummary }) {
                           <Units value={h.units} />
                         </td>
                         <td className="r num">{h.share.toFixed(2)}%</td>
-                        <td>{h.status ? <StatusBadge status={h.status} /> : <span className="text-xs text-muted">Not seen</span>}</td>
+                        <td>
+                          {h.status ? (
+                            <StatusBadge status={h.status} />
+                          ) : (
+                            <span className="text-xs text-muted">Not seen</span>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
