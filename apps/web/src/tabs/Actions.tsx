@@ -24,6 +24,61 @@ import {
   when,
 } from "../ui";
 
+export interface NewActionErrors {
+  record?: string;
+  until?: string;
+  rate?: string;
+  payer?: string;
+  num?: string;
+  den?: string;
+}
+
+const STRKEY_RE = /^(?:[GC][A-Z2-7]{55}|M[A-Z2-7]{68})$/;
+const POSITIVE_DECIMAL_RE = /^\d+(\.\d+)?$/;
+const POSITIVE_INT_RE = /^[1-9]\d*$/;
+
+export function validateNewAction(input: {
+  type: Action["type"];
+  record: string;
+  until: string;
+  rate: string;
+  payer: string;
+  num: string;
+  den: string;
+}): NewActionErrors {
+  const errors: NewActionErrors = {};
+  const recMs = input.record ? Date.parse(input.record) : Number.NaN;
+  if (Number.isNaN(recMs)) {
+    errors.record = "Enter a valid record time.";
+  }
+  if (input.until.trim()) {
+    const untilMs = Date.parse(input.until);
+    if (Number.isNaN(untilMs)) {
+      errors.until = "Enter a valid execution window end time.";
+    } else if (!Number.isNaN(recMs) && untilMs <= recMs) {
+      errors.until = "Execution window end must be after the record time.";
+    }
+  }
+  if (input.type === "dividend") {
+    const r = input.rate.trim();
+    if (!POSITIVE_DECIMAL_RE.test(r) || Number(r) <= 0) {
+      errors.rate = "Rate per unit must be a positive decimal number (for example 0.05).";
+    }
+    const p = input.payer.trim();
+    if (p && !STRKEY_RE.test(p)) {
+      errors.payer = "Paying agent must be a valid Stellar G, C, or M address.";
+    }
+  } else {
+    if (!POSITIVE_INT_RE.test(input.num.trim())) {
+      errors.num = "Must be a positive whole number.";
+    }
+    if (!POSITIVE_INT_RE.test(input.den.trim())) {
+      errors.den = "Must be a positive whole number.";
+    }
+  }
+  return errors;
+}
+
 function isoToLocal(iso: string | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
@@ -61,12 +116,17 @@ function NewAction({
   const [den, setDen] = useState(
     typeof params.den === "string" || typeof params.den === "number" ? String(params.den) : "1",
   );
+  const [fieldErrors, setFieldErrors] = useState<NewActionErrors>({});
   const { busy, error, run } = useAction();
   return (
     <form
       className="flex flex-col gap-4 rounded border border-line bg-surface p-4"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
+        const errs = validateNewAction({ type, record, until, rate, payer, num, den });
+        setFieldErrors(errs);
+        if (Object.keys(errs).length > 0) return;
         void run(async () => {
           const body: Record<string, unknown> = { type, recordTime: localToIso(record) };
           if (label.trim()) body.label = label.trim();
@@ -127,6 +187,7 @@ function NewAction({
             className={inputClass}
             required
           />
+          {fieldErrors.record && <p className="text-xs text-bad">{fieldErrors.record}</p>}
         </Field>
         <Field label="Execution window ends" hint="Optional. Open-ended when empty.">
           <input
@@ -135,6 +196,7 @@ function NewAction({
             onChange={(e) => setUntil(e.target.value)}
             className={inputClass}
           />
+          {fieldErrors.until && <p className="text-xs text-bad">{fieldErrors.until}</p>}
         </Field>
       </div>
       {type === "dividend" ? (
@@ -147,6 +209,7 @@ function NewAction({
               className={`${inputClass} num`}
               required
             />
+            {fieldErrors.rate && <p className="text-xs text-bad">{fieldErrors.rate}</p>}
           </Field>
           <Field label="Paid in" hint="A watched asset on the same network. The same asset means paid in kind.">
             <select value={payAsset} onChange={(e) => setPayAsset(e.target.value)} className={inputClass}>
@@ -165,6 +228,7 @@ function NewAction({
               className={`${inputClass} num`}
               spellCheck={false}
             />
+            {fieldErrors.payer && <p className="text-xs text-bad">{fieldErrors.payer}</p>}
           </Field>
         </div>
       ) : (
@@ -180,6 +244,7 @@ function NewAction({
               className={`${inputClass} num`}
               required
             />
+            {fieldErrors.num && <p className="text-xs text-bad">{fieldErrors.num}</p>}
           </Field>
           <Field label={type === "split" ? "Old units" : "Out of"}>
             <input
@@ -189,6 +254,7 @@ function NewAction({
               className={`${inputClass} num`}
               required
             />
+            {fieldErrors.den && <p className="text-xs text-bad">{fieldErrors.den}</p>}
           </Field>
         </div>
       )}
