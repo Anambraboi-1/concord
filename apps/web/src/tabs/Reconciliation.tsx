@@ -19,6 +19,7 @@ import {
   Units,
   inputClass,
   localToIso,
+  formatFileSize,
   readFile,
   useAction,
   useLoad,
@@ -60,6 +61,8 @@ function Imports({
   const journal = useRef<HTMLInputElement>(null);
   const [asOf, setAsOf] = useState(nowLocal);
   const [duplicate, setDuplicate] = useState<RegisterFile | undefined>();
+  const [regFile, setRegFile] = useState<{ name: string; size: number }>();
+  const [jrFile, setJrFile] = useState<{ name: string; size: number }>();
   const reg = useAction();
   const jr = useAction();
   const [journalNote, setJournalNote] = useState<string>();
@@ -93,16 +96,21 @@ function Imports({
             accept=".csv,text/csv"
             className={`${inputClass} py-1`}
             onChange={(e) => {
-              const file = e.target.files?.[0];
+              const f = e.target.files?.[0];
+              setRegFile(f ? { name: f.name, size: f.size } : undefined);
               setDuplicate(undefined);
-              if (!file || registers.length === 0) return;
-              void file
-                .text()
+              if (!f || registers.length === 0) return;
+              void readFile(f)
                 .then((text) => sha256Utf8(text))
                 .then((digest) => setDuplicate(findDuplicateRegister(digest, registers)))
                 .catch(() => setDuplicate(undefined));
             }}
           />
+          {regFile && (
+            <span className="text-xs text-muted">
+              {regFile.name} ({formatFileSize(regFile.size)})
+            </span>
+          )}
         </Field>
         {duplicate && (
           <div role="status" className="flex flex-col gap-2 rounded border border-warn bg-sunken p-3 text-[13px]">
@@ -130,7 +138,13 @@ function Imports({
         )}
         <TemplateLink kind="register" />
         <Field label="Register as of" hint={`Chain holdings are taken at this instant. ${LOCAL_TIME_HINT}`}>
-          <input type="datetime-local" value={asOf} onChange={(e) => setAsOf(e.target.value)} className={inputClass} required />
+          <input
+            type="datetime-local"
+            value={asOf}
+            onChange={(e) => setAsOf(e.target.value)}
+            className={inputClass}
+            required
+          />
         </Field>
         {reg.error && <ErrorNote message={reg.error} />}
         <div>
@@ -145,11 +159,15 @@ function Imports({
           e.preventDefault();
           void jr.run(async () => {
             const csv = await readFile(journal.current?.files?.[0]);
-            const out = await api<{ entries: number; issues: Issue[] }>(`/assets/${asset.id}/journal`, { body: { csv } });
+            const out = await api<{ entries: number; issues: Issue[] }>(`/assets/${asset.id}/journal`, {
+              body: { csv },
+            });
             setJournalIssues(out.issues);
             setJournalNote(
               `${out.entries} ${out.entries === 1 ? "entry" : "entries"} loaded. ${
-                hasRuns ? "Re-run the reconciliation to match them against the chain." : "They are matched when a register is reconciled."
+                hasRuns
+                  ? "Re-run the reconciliation to match them against the chain."
+                  : "They are matched when a register is reconciled."
               }`,
             );
           });
@@ -159,7 +177,21 @@ function Imports({
           label="Transaction journal (optional)"
           hint="CSV with ref, date, type (issue, transfer, redeem or clawback) and units. Optional: from_account, to_account, tx_hash. Enables movement matching."
         >
-          <input ref={journal} type="file" accept=".csv,text/csv" className={`${inputClass} py-1`} />
+          <input
+            ref={journal}
+            type="file"
+            accept=".csv,text/csv"
+            className={`${inputClass} py-1`}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              setJrFile(f ? { name: f.name, size: f.size } : undefined);
+            }}
+          />
+          {jrFile && (
+            <span className="text-xs text-muted">
+              {jrFile.name} ({formatFileSize(jrFile.size)})
+            </span>
+          )}
         </Field>
         <TemplateLink kind="journal" />
         {jr.error && <ErrorNote message={jr.error} />}
@@ -324,8 +356,10 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
   const issues: Issue[] = registers.find((f) => f.id === r?.registerId)?.issues ?? [];
   const q = posQuery.trim().toLowerCase();
   const lines = (r ? r.lines : [])
-    .filter((l) => (!onlyBreaks || !l.matched))
-    .filter((l) => !onlyStatusMismatch || Boolean(l.chainStatus && l.registerStatus && l.chainStatus !== l.registerStatus))
+    .filter((l) => !onlyBreaks || !l.matched)
+    .filter(
+      (l) => !onlyStatusMismatch || Boolean(l.chainStatus && l.registerStatus && l.chainStatus !== l.registerStatus),
+    )
     .filter((l) => !q || l.address.toLowerCase().includes(q) || l.holderIds.some((h) => h.toLowerCase().includes(q)))
     .slice()
     .sort((a, b) => {
@@ -417,7 +451,9 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
             aside={
               <span className="text-xs text-muted">
                 Chain ledger {r.chainLedger}
-                {r.movement ? `, ${r.movement.matched} of ${r.movement.entries} journal entries matched` : ", no journal loaded"}
+                {r.movement
+                  ? `, ${r.movement.matched} of ${r.movement.entries} journal entries matched`
+                  : ", no journal loaded"}
               </span>
             }
           >
@@ -463,23 +499,39 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
                   <thead>
                     <tr>
                       <th>
-                        <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("address")}>
+                        <button
+                          type="button"
+                          className="font-medium hover:underline"
+                          onClick={() => toggleSort("address")}
+                        >
                           Address{sortArrow("address")}
                         </button>
                       </th>
                       <th>Register holders</th>
                       <th className="r">
-                        <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("chain")}>
+                        <button
+                          type="button"
+                          className="font-medium hover:underline"
+                          onClick={() => toggleSort("chain")}
+                        >
                           Chain{sortArrow("chain")}
                         </button>
                       </th>
                       <th className="r">
-                        <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("register")}>
+                        <button
+                          type="button"
+                          className="font-medium hover:underline"
+                          onClick={() => toggleSort("register")}
+                        >
                           Register{sortArrow("register")}
                         </button>
                       </th>
                       <th className="r">
-                        <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("diff")}>
+                        <button
+                          type="button"
+                          className="font-medium hover:underline"
+                          onClick={() => toggleSort("diff")}
+                        >
                           Difference{sortArrow("diff")}
                         </button>
                       </th>
@@ -493,7 +545,9 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
                         <td>
                           <Addr value={l.address} />
                         </td>
-                        <td className="text-[13px]">{l.holderIds.join(", ") || <span className="text-muted">none</span>}</td>
+                        <td className="text-[13px]">
+                          {l.holderIds.join(", ") || <span className="text-muted">none</span>}
+                        </td>
                         <td className="r">
                           <Units value={l.chainUnits} />
                         </td>
