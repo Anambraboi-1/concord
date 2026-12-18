@@ -5,6 +5,7 @@ import {
   Addr,
   Badge,
   Button,
+  CsvPreview,
   Empty,
   ErrorNote,
   Field,
@@ -167,6 +168,7 @@ export function Controls({ asset, onChange }: { asset: AssetSummary; onChange: (
   );
   const file = useRef<HTMLInputElement>(null);
   const [chosen, setChosen] = useState<{ name: string; size: number }>();
+  const [previewCsv, setPreviewCsv] = useState<string>();
   const upload = useAction();
   const [note, setNote] = useState<string>();
   const [issues, setIssues] = useState<Issue[]>([]);
@@ -241,7 +243,13 @@ export function Controls({ asset, onChange }: { asset: AssetSummary; onChange: (
                       <Addr value={r.account} />
                     </td>
                     <td className="r">{r.units !== null && <Units value={r.units} />}</td>
-                    <td>{r.instruction ? <span className="num">{r.instruction.ref}</span> : <Badge tone="bad">None</Badge>}</td>
+                    <td>
+                      {r.instruction ? (
+                        <span className="num">{r.instruction.ref}</span>
+                      ) : (
+                        <Badge tone="bad">None</Badge>
+                      )}
+                    </td>
                     <td className="text-[13px]">{r.instruction?.approvedBy}</td>
                     <td className="max-w-[28ch] text-[13px]">{r.instruction?.reason}</td>
                     <td>
@@ -314,6 +322,11 @@ export function Controls({ asset, onChange }: { asset: AssetSummary; onChange: (
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 setChosen(f ? { name: f.name, size: f.size } : undefined);
+                setPreviewCsv(undefined);
+                if (f)
+                  void readFile(f)
+                    .then(setPreviewCsv)
+                    .catch(() => setPreviewCsv(undefined));
               }}
             />
             {chosen && (
@@ -322,6 +335,7 @@ export function Controls({ asset, onChange }: { asset: AssetSummary; onChange: (
               </span>
             )}
           </Field>
+          {previewCsv && <CsvPreview kind="instructions" csv={previewCsv} decimals={asset.decimals} />}
           <TemplateLink kind="instructions" />
           {upload.error && <ErrorNote message={upload.error} />}
           {note && (

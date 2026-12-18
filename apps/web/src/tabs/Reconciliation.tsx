@@ -5,6 +5,7 @@ import { BreakTable } from "../breaks";
 import {
   Addr,
   Button,
+  CsvPreview,
   Empty,
   ErrorNote,
   Field,
@@ -63,6 +64,8 @@ function Imports({
   const [duplicate, setDuplicate] = useState<RegisterFile | undefined>();
   const [regFile, setRegFile] = useState<{ name: string; size: number }>();
   const [jrFile, setJrFile] = useState<{ name: string; size: number }>();
+  const [regPreviewCsv, setRegPreviewCsv] = useState<string>();
+  const [jrPreviewCsv, setJrPreviewCsv] = useState<string>();
   const reg = useAction();
   const jr = useAction();
   const [journalNote, setJournalNote] = useState<string>();
@@ -98,6 +101,11 @@ function Imports({
             onChange={(e) => {
               const f = e.target.files?.[0];
               setRegFile(f ? { name: f.name, size: f.size } : undefined);
+              setRegPreviewCsv(undefined);
+              if (f)
+                void readFile(f)
+                  .then(setRegPreviewCsv)
+                  .catch(() => setRegPreviewCsv(undefined));
               setDuplicate(undefined);
               if (!f || registers.length === 0) return;
               void readFile(f)
@@ -136,6 +144,7 @@ function Imports({
             </div>
           </div>
         )}
+        {regPreviewCsv && <CsvPreview kind="register" csv={regPreviewCsv} decimals={asset.decimals} />}
         <TemplateLink kind="register" />
         <Field label="Register as of" hint={`Chain holdings are taken at this instant. ${LOCAL_TIME_HINT}`}>
           <input
@@ -185,6 +194,11 @@ function Imports({
             onChange={(e) => {
               const f = e.target.files?.[0];
               setJrFile(f ? { name: f.name, size: f.size } : undefined);
+              setJrPreviewCsv(undefined);
+              if (f)
+                void readFile(f)
+                  .then(setJrPreviewCsv)
+                  .catch(() => setJrPreviewCsv(undefined));
             }}
           />
           {jrFile && (
@@ -193,6 +207,7 @@ function Imports({
             </span>
           )}
         </Field>
+        {jrPreviewCsv && <CsvPreview kind="journal" csv={jrPreviewCsv} decimals={asset.decimals} />}
         <TemplateLink kind="journal" />
         {jr.error && <ErrorNote message={jr.error} />}
         {journalNote && (
