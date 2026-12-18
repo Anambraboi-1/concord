@@ -49,6 +49,10 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
 - Choosing the other network while an asset page is open now switches to it and returns to the
   overview. Before, the switcher jumped back to the asset's network and the overview opened on
   the network you had just left (#874).
+- The dashboard no longer waits forever on a request that hangs. A call fails with "The Concord
+  server did not answer in time" after 30 seconds (5 minutes for a register, journal or
+  instructions upload), a read that never got through is tried once more, and writes are never
+  repeated (#836).
 
 ### Added
 
