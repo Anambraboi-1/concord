@@ -50,11 +50,17 @@ function NewAction({
   const [label, setLabel] = useState(initial?.label ?? "");
   const [record, setRecord] = useState(isoToLocal(initial?.recordTime));
   const [until, setUntil] = useState(isoToLocal(typeof params.windowTo === "string" ? params.windowTo : undefined));
-  const [rate, setRate] = useState(typeof params.ratePerUnit === "string" || typeof params.ratePerUnit === "number" ? String(params.ratePerUnit) : "");
+  const [rate, setRate] = useState(
+    typeof params.ratePerUnit === "string" || typeof params.ratePerUnit === "number" ? String(params.ratePerUnit) : "",
+  );
   const [payAsset, setPayAsset] = useState(typeof params.payAsset === "string" ? params.payAsset : asset.id);
   const [payer, setPayer] = useState(typeof params.payer === "string" ? params.payer : "");
-  const [num, setNum] = useState(typeof params.num === "string" || typeof params.num === "number" ? String(params.num) : "2");
-  const [den, setDen] = useState(typeof params.den === "string" || typeof params.den === "number" ? String(params.den) : "1");
+  const [num, setNum] = useState(
+    typeof params.num === "string" || typeof params.num === "number" ? String(params.num) : "2",
+  );
+  const [den, setDen] = useState(
+    typeof params.den === "string" || typeof params.den === "number" ? String(params.den) : "1",
+  );
   const { busy, error, run } = useAction();
   return (
     <form
@@ -114,16 +120,33 @@ function NewAction({
           </select>
         </Field>
         <Field label="Record time" hint={`Holdings at this instant set the entitlement. ${LOCAL_TIME_HINT}`}>
-          <input type="datetime-local" value={record} onChange={(e) => setRecord(e.target.value)} className={inputClass} required />
+          <input
+            type="datetime-local"
+            value={record}
+            onChange={(e) => setRecord(e.target.value)}
+            className={inputClass}
+            required
+          />
         </Field>
         <Field label="Execution window ends" hint="Optional. Open-ended when empty.">
-          <input type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} className={inputClass} />
+          <input
+            type="datetime-local"
+            value={until}
+            onChange={(e) => setUntil(e.target.value)}
+            className={inputClass}
+          />
         </Field>
       </div>
       {type === "dividend" ? (
         <div className="grid gap-4 md:grid-cols-3">
           <Field label="Rate per unit" hint="Pay-asset units per whole unit held.">
-            <input value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" className={`${inputClass} num`} required />
+            <input
+              value={rate}
+              onChange={(e) => setRate(e.target.value)}
+              inputMode="decimal"
+              className={`${inputClass} num`}
+              required
+            />
           </Field>
           <Field label="Paid in" hint="A watched asset on the same network. The same asset means paid in kind.">
             <select value={payAsset} onChange={(e) => setPayAsset(e.target.value)} className={inputClass}>
@@ -136,7 +159,12 @@ function NewAction({
             </select>
           </Field>
           <Field label="Paying agent address" hint="Empty counts mints of the pay asset.">
-            <input value={payer} onChange={(e) => setPayer(e.target.value)} className={`${inputClass} num`} spellCheck={false} />
+            <input
+              value={payer}
+              onChange={(e) => setPayer(e.target.value)}
+              className={`${inputClass} num`}
+              spellCheck={false}
+            />
           </Field>
         </div>
       ) : (
@@ -145,10 +173,22 @@ function NewAction({
             label={type === "split" ? "New units" : "Units redeemed"}
             hint={type === "split" ? "2 for 1 is new 2, old 1." : "1 of 1 redeems in full."}
           >
-            <input value={num} onChange={(e) => setNum(e.target.value)} inputMode="numeric" className={`${inputClass} num`} required />
+            <input
+              value={num}
+              onChange={(e) => setNum(e.target.value)}
+              inputMode="numeric"
+              className={`${inputClass} num`}
+              required
+            />
           </Field>
           <Field label={type === "split" ? "Old units" : "Out of"}>
-            <input value={den} onChange={(e) => setDen(e.target.value)} inputMode="numeric" className={`${inputClass} num`} required />
+            <input
+              value={den}
+              onChange={(e) => setDen(e.target.value)}
+              inputMode="numeric"
+              className={`${inputClass} num`}
+              required
+            />
           </Field>
         </div>
       )}
@@ -167,6 +207,70 @@ function NewAction({
         )}
       </div>
     </form>
+  );
+}
+
+function ActionTerms({ action, assets }: { action: Action; assets: AssetSummary[] }) {
+  const p = action.params ?? {};
+  const str = (k: string) => (typeof p[k] === "string" || typeof p[k] === "number" ? String(p[k]) : undefined);
+  const rows: Array<{ label: string; value: React.ReactNode }> = [];
+
+  if (action.type === "dividend") {
+    const rate = str("ratePerUnit");
+    if (rate) rows.push({ label: "Rate per unit", value: <span className="num">{rate}</span> });
+    const payAssetId = str("payAsset");
+    const payAssetCode = action.result?.flowAsset.code ?? assets.find((a) => a.id === payAssetId)?.code ?? payAssetId;
+    if (payAssetCode) rows.push({ label: "Pay asset", value: <span className="num">{payAssetCode}</span> });
+    const payer = str("payer");
+    if (payer) rows.push({ label: "Paying agent", value: <Addr value={payer} /> });
+  } else {
+    const num = str("num");
+    const den = str("den");
+    if (num && den) {
+      rows.push({
+        label: action.type === "split" ? "Split ratio" : "Redemption ratio",
+        value: <span className="num">{action.type === "split" ? `${num} for ${den}` : `${num} of ${den}`}</span>,
+      });
+    }
+  }
+
+  const rounding = str("rounding");
+  if (rounding) rows.push({ label: "Rounding", value: rounding });
+
+  const windowTo = str("windowTo");
+  rows.push({
+    label: "Execution window",
+    value: windowTo ? `${when(action.recordTime)} – ${when(windowTo)}` : `From ${when(action.recordTime)} (open-ended)`,
+  });
+
+  const excluded = Array.isArray(p.exclude)
+    ? p.exclude.filter((x): x is string => typeof x === "string" && x.length > 0)
+    : Array.isArray(p.excluded)
+      ? p.excluded.filter((x): x is string => typeof x === "string" && x.length > 0)
+      : [];
+  if (excluded.length > 0) {
+    rows.push({
+      label: "Excluded addresses",
+      value: (
+        <span className="flex flex-wrap gap-2">
+          {excluded.map((addr) => (
+            <Addr key={addr} value={addr} />
+          ))}
+        </span>
+      ),
+    });
+  }
+
+  if (rows.length === 0) return null;
+  return (
+    <dl className="grid max-w-2xl grid-cols-[150px_1fr] gap-x-4 gap-y-1.5 rounded border border-line bg-surface p-3 text-[13px]">
+      {rows.map((r) => (
+        <div key={r.label} className="contents">
+          <dt className="text-muted">{r.label}</dt>
+          <dd>{r.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -197,7 +301,9 @@ function Detail({
           <h3 className="text-base font-semibold">{action.label}</h3>
           <p className="text-[13px] text-muted">
             Record {when(action.recordTime)}
-            {action.snapshot ? `, snapshot at ledger ${action.snapshot.ledger} with ${action.snapshot.holderCount} holders` : ""}
+            {action.snapshot
+              ? `, snapshot at ledger ${action.snapshot.ledger} with ${action.snapshot.holderCount} holders`
+              : ""}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -235,6 +341,7 @@ function Detail({
           </Button>
         </div>
       </div>
+      <ActionTerms action={action} assets={assets} />
       {error && <ErrorNote message={error} />}
       {changedNote && <Notice>{changedNote}</Notice>}
       {editing && (
@@ -313,7 +420,11 @@ function Detail({
                 value: <Units value={res.summary.difference} signed />,
                 ...(res.summary.difference === "0" ? {} : { tone: "bad" as const }),
               },
-              { label: "Open breaks", value: action.openBreaks, tone: action.openBreaks ? ("bad" as const) : ("ok" as const) },
+              {
+                label: "Open breaks",
+                value: action.openBreaks,
+                tone: action.openBreaks ? ("bad" as const) : ("ok" as const),
+              },
             ]}
           />
           {res.breaks.length > 0 && (
@@ -381,7 +492,15 @@ function Detail({
   );
 }
 
-export function Actions({ asset, assets, onChange }: { asset: AssetSummary; assets: AssetSummary[]; onChange: () => void }) {
+export function Actions({
+  asset,
+  assets,
+  onChange,
+}: {
+  asset: AssetSummary;
+  assets: AssetSummary[];
+  onChange: () => void;
+}) {
   const list = useLoad(() => api<Action[]>(`/assets/${asset.id}/actions`), [asset.id]);
   const [selected, setSelected] = useState<number | undefined>();
   const [creating, setCreating] = useState(false);
