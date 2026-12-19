@@ -56,6 +56,8 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
 
 ### Added
 
+- Reconciliation breaks show their age in days beside the first-seen date, counted to the run's as-of
+  time and tinted from 3 and 7 days, and the list can be sorted by age (#794).
 - A guide to reviewing and signing off breaks, [`docs/reviewing-breaks.md`](./docs/reviewing-breaks.md):
   what each break type means, its usual causes and what to do first, and which status to choose.
   The sign-off panel on the dashboard now links to it.

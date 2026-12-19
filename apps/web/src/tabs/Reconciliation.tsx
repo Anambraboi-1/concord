@@ -737,7 +737,7 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
             {r.breaks.length === 0 ? (
               <Empty title="The books agree">Every register position matches the chain at {when(r.asOf)}.</Empty>
             ) : (
-              <BreakTable assetId={asset.id} breaks={r.breaks} onChange={refresh.bind(null, r.id)} />
+              <BreakTable assetId={asset.id} breaks={r.breaks} asOf={r.asOf} onChange={refresh.bind(null, r.id)} />
             )}
           </Section>
 
