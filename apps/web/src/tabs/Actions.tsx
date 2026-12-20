@@ -756,8 +756,11 @@ export function Actions({
   const [creating, setCreating] = useState(false);
   // An action just saved is in the address before the reloaded list has it; that is not a bad link.
   const [saved, setSaved] = useState<string>();
-  const select = (id: number) =>
-    setQuery({ action: String(id), ...(id === current?.id ? {} : { break: undefined }) });
+  // The break stays only while its action does, and one from a link to a missing action never opens here.
+  const select = (id: number) => {
+    const same = id === current?.id && (!selected || selected === String(id));
+    setQuery({ action: String(id), ...(same ? {} : { break: undefined }) });
+  };
   const refresh = (id?: number) => {
     if (id) {
       setSaved(String(id));

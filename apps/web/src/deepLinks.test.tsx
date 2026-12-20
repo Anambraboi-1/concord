@@ -254,6 +254,14 @@ describe("a link to something that is gone", () => {
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
   });
 
+  it("does not open the missing run's break when a filter is then changed", async () => {
+    const user = userEvent.setup();
+    openRuns(`${RECONCILIATION}?run=99&break=${KEY}`, [runs[1]!, runs[2]!]);
+    await user.click(await screen.findByRole("checkbox", { name: "Only unmatched" }));
+    expect(params()).toEqual({ run: "2", positions: "all" });
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+  });
+
   it("shows the run and says so when the break is not in it", async () => {
     openRuns(`${RECONCILIATION}?run=2&break=NOPE`);
     expect(await screen.findByText(/The break this link points to is not in this result/)).toBeInTheDocument();
@@ -296,6 +304,11 @@ describe("a link to a corporate action", () => {
     openActions(`${ACTIONS}?action=99&break=${UNPAID}`);
     expect(await screen.findByText(/The corporate action this link points to was not found/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 3, name: "Coupon 7" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+
+    // Picking the action shown instead must not open the missing action's break in it.
+    await userEvent.setup().click(screen.getByRole("button", { name: "Coupon 7" }));
+    expect(params()).toEqual({ action: "7" });
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
   });
 });

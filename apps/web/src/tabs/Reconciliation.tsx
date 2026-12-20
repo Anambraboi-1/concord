@@ -596,8 +596,12 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
     return { list, registers, run, missing: selected && !linked ? selected : undefined };
   }, [asset.id, selected, version]);
   const rerun = useAction();
-  const select = (id?: number) =>
-    setQuery({ run: id?.toString(), ...(id === view.data?.run?.id ? {} : { break: undefined }) });
+  // The break stays only while its run does. After a link to a missing run, the address still names
+  // that run's break, which must not open in the run shown instead.
+  const select = (id?: number, changes: Record<string, string | undefined> = {}) => {
+    const same = id === view.data?.run?.id && (!selected || selected === String(id));
+    setQuery({ run: id?.toString(), ...(same ? {} : { break: undefined }), ...changes });
+  };
   const refresh = (id?: number) => {
     select(id);
     setShowImport(false);
@@ -635,7 +639,7 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
   }
 
   // A filter describes the run it was set on, so the address names both.
-  const filter = (changes: Record<string, string | undefined>) => setQuery({ run: r?.id.toString(), ...changes });
+  const filter = (changes: Record<string, string | undefined>) => select(r?.id, changes);
 
   // Rows the selected run's register file had turned away, kept with the file itself.
   const issues: Issue[] = registers.find((f) => f.id === r?.registerId)?.issues ?? [];
