@@ -69,6 +69,8 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
   `GET /api/assets/:id/audit-packs` lists them and `GET /api/assets/:id/audit-packs/:packId`
   downloads the bytes unchanged. Archived packs are never updated. Schema: `ORG_MIGRATIONS`
   entry 17 adds the `audit_packs` table.
+- Signing out or switching workspace in one browser tab now updates the other open tabs at once (#831),
+  instead of leaving them on old data until their next request failed.
 - A workspace activity log (#579): watching, unwatching and rebuilding an asset, register,
   journal and instruction imports and deletions, corporate action creation and voiding, sign-offs
   and break assignments each append a row with who did it and when. Read it with
