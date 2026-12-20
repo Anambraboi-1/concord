@@ -56,6 +56,10 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
 
 ### Added
 
+- Links to a finding (#798): the dashboard keeps the selected reconciliation run, corporate action,
+  expanded break and position filters in the address, so a copied link reopens the same view. Back
+  leaves the view instead of stepping through selections. See
+  [`docs/web-routes.md`](./docs/web-routes.md#linking-to-a-run-an-action-or-a-break).
 - A guide to reviewing and signing off breaks, [`docs/reviewing-breaks.md`](./docs/reviewing-breaks.md):
   what each break type means, its usual causes and what to do first, and which status to choose.
   The sign-off panel on the dashboard now links to it.
