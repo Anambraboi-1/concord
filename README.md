@@ -58,6 +58,8 @@ archiving/removal; **Members** handle day-to-day operations including watching/e
 importing/deleting registers, and break notes ([roles](./docs/roles.md),
 [permission matrix](./docs/PERMISSIONS.md)). `CONCORD_SIGNUP=open` lets anyone create a workspace, `CONCORD_SIGNUP=code`
 needs a code from `pnpm concord signup-code`; see the [operator guide](./docs/operator-guide.md).
+The [operator runbook](./docs/OPERATING.md) has the commands to copy for sign-up codes, reset links,
+lockouts, lost invitations, deleting a workspace and backups.
 
 ## Command line
 
