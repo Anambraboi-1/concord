@@ -1,10 +1,13 @@
 import { WarningList } from "../WarningList";
 import { RunTrends } from "../charts";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   api,
   type AssetSummary,
   type Issue,
+  type JournalImport,
+  type JournalPage,
+  type JournalRow,
   type MovementMatch,
   type RegisterFile,
   type Run,
@@ -145,6 +148,7 @@ function Imports({
   runs = [],
   onSelectRun,
   latestRegisterId,
+  onJournal,
   onDone,
 }: {
   asset: AssetSummary;
@@ -153,6 +157,7 @@ function Imports({
   runs?: RunSummary[];
   onSelectRun?: (runId: number) => void;
   latestRegisterId?: number | undefined;
+  onJournal: (out: JournalImport) => void;
   onDone: (runId?: number) => void;
 }) {
   const register = useRef<HTMLInputElement>(null);
@@ -332,10 +337,11 @@ function Imports({
           setRerunError(undefined);
           void jr.run(async () => {
             const csv = await readFile(journal.current?.files?.[0]);
-            const out = await api<{ entries: number; issues: Issue[] }>(`/assets/${asset.id}/journal`, {
+            const out = await api<JournalImport>(`/assets/${asset.id}/journal`, {
               body: { csv },
             });
             setJournalIssues(out.issues);
+            onJournal(out);
             if (rerunAfterJournal && latestRegisterId !== undefined) {
               setJournalNote(`${out.entries} ${out.entries === 1 ? "entry" : "entries"} loaded.`);
               try {
@@ -413,6 +419,238 @@ function Imports({
         </div>
       </form>
     </div>
+  );
+}
+
+const JOURNAL_PAGE = 100;
+/** The most entries the server returns at once. */
+const JOURNAL_PAGE_MAX = 1000;
+const JOURNAL_TYPES: Record<JournalRow["type"], string> = {
+  issue: "Issue",
+  transfer: "Transfer",
+  redeem: "Redeem",
+  clawback: "Clawback",
+};
+const RERUN_WARNING = "Past reconciliations do not change. Re-run the reconciliation afterwards to see the effect.";
+
+const entries = (n: number) => `${n} ${n === 1 ? "entry" : "entries"}`;
+
+/**
+ * The journal entries loaded for the asset. Read only once opened, and again whenever `version`
+ * changes, which is how an import or a new run shows up without a reload.
+ */
+function Journal({
+  assetId,
+  version,
+  lastImport,
+  onChange,
+}: {
+  assetId: string;
+  version: string;
+  lastImport: JournalImport | undefined;
+  onChange: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [page, setPage] = useState<JournalPage>();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string>();
+  /** The ref being confirmed, or "all" for the whole journal. An object, since a ref can be any text. */
+  const [confirming, setConfirming] = useState<{ ref: string } | "all">();
+  /** What was just deleted. Dropped by the next import, which may have put the entries back. */
+  const [note, setNote] = useState<{ text: string; since: JournalImport | undefined }>();
+  const remove = useAction();
+  // Only the latest request may write to the list; a slow earlier one would otherwise overwrite it.
+  const latest = useRef(0);
+
+  const load = async (before?: string) => {
+    const request = ++latest.current;
+    setLoading(true);
+    try {
+      // A refresh asks for as many rows as are on screen, so deleting one far down does not lose the place.
+      const limit = before
+        ? JOURNAL_PAGE
+        : Math.min(Math.max(page?.entries.length ?? 0, JOURNAL_PAGE), JOURNAL_PAGE_MAX);
+      const q = new URLSearchParams({ limit: String(limit) });
+      if (before) q.set("before", before);
+      const next = await api<JournalPage>(`/assets/${assetId}/journal?${q}`);
+      if (request !== latest.current) return;
+      setPage((prev) => (before && prev ? { ...next, entries: [...prev.entries, ...next.entries] } : next));
+      setError(undefined);
+    } catch (e) {
+      if (request === latest.current) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (request === latest.current) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (open) void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load is recreated on each render; opening or a new version reads the list again
+  }, [open, assetId, version]);
+
+  const erase = (path: string, done: string) =>
+    void remove.run(async () => {
+      await api(path, { method: "DELETE" });
+      setConfirming(undefined);
+      setNote({ text: `${done} Re-run the reconciliation to see the effect.`, since: lastImport });
+      onChange();
+    });
+
+  const rows = page?.entries ?? [];
+  return (
+    <Section
+      title={page ? `Journal entries (${page.total})` : "Journal entries"}
+      aside={
+        <Button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-label={`${open ? "Hide" : "Show"} journal entries`}
+        >
+          {open ? "Hide" : "Show"}
+        </Button>
+      }
+    >
+      {lastImport && (
+        <p className="text-[13px] text-muted">
+          Last import: {entries(lastImport.entries)} loaded, {lastImport.replaced} overwritten.
+        </p>
+      )}
+      {open && (
+        <>
+          {error && <ErrorNote message={error} />}
+          {error && !page && (
+            <div>
+              <Button onClick={() => void load()}>Try again</Button>
+            </div>
+          )}
+          {remove.error && <ErrorNote message={remove.error} />}
+          {note && note.since === lastImport && (
+            <p role="status" className="text-[13px] text-muted">
+              {note.text}
+            </p>
+          )}
+          {!page && loading && <Skeleton rows={3} />}
+          {page && page.total === 0 && (
+            <p className="text-[13px] text-muted">
+              No journal entries loaded. Import a transaction journal to match movements.
+            </p>
+          )}
+          {page && page.total > 0 && (
+            <>
+              <TableWrap>
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>Ref</th>
+                      <th>Date</th>
+                      <th>Type</th>
+                      <th className="r">Units</th>
+                      <th>From</th>
+                      <th>To</th>
+                      <th>Transaction</th>
+                      <th>Status</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((e) => (
+                      <tr key={e.ref}>
+                        <td className="num font-medium">{e.ref}</td>
+                        <td className="whitespace-nowrap text-[13px] text-muted">{when(e.date)}</td>
+                        <td>{JOURNAL_TYPES[e.type] ?? e.type}</td>
+                        <td className="r">
+                          <Units value={e.units} />
+                        </td>
+                        <td>
+                          <Addr value={e.from} />
+                        </td>
+                        <td>
+                          <Addr value={e.to} />
+                        </td>
+                        <td>{e.txHash ? <Tx hash={e.txHash} /> : <span className="text-muted">none</span>}</td>
+                        <td>
+                          {e.status === null ? (
+                            <span className="text-[13px] text-muted">Not checked</span>
+                          ) : (
+                            <Badge tone={e.status === "matched" ? "ok" : "warn"}>
+                              {e.status === "matched" ? "Matched" : "Unmatched"}
+                            </Badge>
+                          )}
+                        </td>
+                        <td className="r">
+                          {typeof confirming === "object" && confirming.ref === e.ref ? (
+                            <div className="flex flex-col items-end gap-1">
+                              <span className="inline-flex gap-2">
+                                <Button
+                                  variant="danger"
+                                  busy={remove.busy}
+                                  onClick={() =>
+                                    erase(
+                                      `/assets/${assetId}/journal/${encodeURIComponent(e.ref)}`,
+                                      `Entry ${e.ref} deleted.`,
+                                    )
+                                  }
+                                >
+                                  Delete entry
+                                </Button>
+                                <Button onClick={() => setConfirming(undefined)}>Keep</Button>
+                              </span>
+                              <span className="min-w-[24ch] whitespace-normal text-xs text-muted">{RERUN_WARNING}</span>
+                            </div>
+                          ) : (
+                            <Button
+                              aria-label={`Delete ${e.ref}`}
+                              disabled={remove.busy}
+                              onClick={() => setConfirming({ ref: e.ref })}
+                            >
+                              Delete
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+              <p className="text-xs text-muted">
+                Status is from the latest reconciliation. Entries imported after it show as unmatched until you re-run
+                it.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {rows.length < page.total && (
+                  <>
+                    <Button busy={loading} onClick={() => void load(rows.at(-1)?.ref)}>
+                      Load more
+                    </Button>
+                    <span className="text-xs text-muted">
+                      Showing {rows.length} of {page.total}
+                    </span>
+                  </>
+                )}
+                {confirming === "all" ? (
+                  <>
+                    <Button
+                      variant="danger"
+                      busy={remove.busy}
+                      onClick={() => erase(`/assets/${assetId}/journal`, "All journal entries deleted.")}
+                    >
+                      Delete {entries(page.total)}
+                    </Button>
+                    <Button onClick={() => setConfirming(undefined)}>Keep</Button>
+                    <span className="text-xs text-muted">{RERUN_WARNING}</span>
+                  </>
+                ) : (
+                  <Button disabled={remove.busy} onClick={() => setConfirming("all")}>
+                    Delete all
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </Section>
   );
 }
 
@@ -575,6 +813,9 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
   const [sortBy, setSortBy] = useState<PositionSort>("address");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [version, setVersion] = useState(0);
+  const [journalVersion, setJournalVersion] = useState(0);
+  // Kept here rather than in the import form, which closes when an import also re-runs.
+  const [lastImport, setLastImport] = useState<JournalImport>();
 
   const toggleSort = (col: PositionSort) => {
     if (sortBy === col) {
@@ -610,6 +851,11 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
     onChange();
   };
 
+  const journalImported = (out: JournalImport) => {
+    setLastImport(out);
+    setJournalVersion((v) => v + 1);
+  };
+
   if (view.loading && !view.data) return <Skeleton rows={8} />;
   if (!view.data) {
     return (
@@ -627,6 +873,16 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
       </Empty>
     );
   }
+  const journal = (
+    <Journal
+      key={asset.id}
+      assetId={asset.id}
+      // The newest run decides each entry's status, so a new one reads the list again too.
+      version={`${journalVersion}:${list[0]?.id ?? ""}:${version}`}
+      lastImport={lastImport}
+      onChange={() => setJournalVersion((v) => v + 1)}
+    />
+  );
   if (list.length === 0) {
     return (
       <div className="flex flex-col gap-6">
@@ -634,7 +890,8 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
           Export the register from your transfer-agent system as CSV and import it below. Concord compares it with
           on-chain holdings at the as-of time and lists every break.
         </Empty>
-        <Imports asset={asset} hasRuns={false} onDone={refresh} />
+        <Imports asset={asset} hasRuns={false} onJournal={journalImported} onDone={refresh} />
+        {journal}
       </div>
     );
   }
@@ -709,6 +966,7 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
             setShowImport(false);
           }}
           latestRegisterId={registers[0]?.id}
+          onJournal={journalImported}
           onDone={refresh}
         />
       )}
@@ -882,6 +1140,7 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
           </Section>
         </>
       )}
+      {journal}
       <Registers asset={asset} files={registers} onChange={() => refresh()} />
     </div>
   );
