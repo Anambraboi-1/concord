@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type Break, type ChainEvent } from "./api";
+import { useRouteQuery } from "./route";
 import { useMe } from "./session";
 import {
   Addr,
   Button,
   ErrorNote,
   Field,
+  Notice,
   StatusBadge,
   TableWrap,
   Tx,
@@ -259,9 +261,46 @@ function SharedNote({
   );
 }
 
-/** One break list for every scope: positions, movements, distributions and controls. */
-export function BreakTable({ assetId, breaks, onChange }: { assetId: string; breaks: Break[]; onChange: () => void }) {
-  const [open, setOpen] = useState<string | null>(null);
+/** What else the address has to name to find a break again, such as `{ run: "12" }`. */
+type BreakLink = Record<string, string>;
+
+/** The break the address names, unless it names one in another run or action than `link`. */
+function linkedBreak(query: URLSearchParams, link: BreakLink | undefined): string | null {
+  const elsewhere = Object.entries(link ?? {}).some(([key, value]) => query.has(key) && query.get(key) !== value);
+  return elsewhere ? null : query.get("break");
+}
+
+/** Says so when the address names a break that is not in this list. Shown by BreakTable; use it alone where there is none. */
+export function MissingBreakNotice({ breaks, link }: { breaks: Break[]; link?: BreakLink }) {
+  const [query] = useRouteQuery();
+  const key = linkedBreak(query, link);
+  if (!key || breaks.some((b) => b.key === key)) return null;
+  return <Notice>The break this link points to is not in this result. It may have been fixed since.</Notice>;
+}
+
+/**
+ * One break list for every scope: positions, movements, distributions and controls.
+ * The expanded break is kept in the address as `break`, together with `link`.
+ */
+export function BreakTable({
+  assetId,
+  breaks,
+  link,
+  onChange,
+}: {
+  assetId: string;
+  breaks: Break[];
+  link?: BreakLink;
+  onChange: () => void;
+}) {
+  const [query, setQuery] = useRouteQuery();
+  const open = linkedBreak(query, link);
+  const setOpen = (key: string | null) => setQuery({ ...link, break: key ?? undefined });
+  const table = useRef<HTMLDivElement>(null);
+  // A link can point far down a long list, so bring its break into view once.
+  useEffect(() => {
+    table.current?.querySelector('[aria-expanded="true"]')?.scrollIntoView?.({ block: "center" });
+  }, []);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
   const [bulkNote, setBulkNote] = useState("");
   const [bulkError, setBulkError] = useState<string>();
@@ -346,7 +385,8 @@ export function BreakTable({ assetId, breaks, onChange }: { assetId: string; bre
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={table} className="flex flex-col gap-3">
+      <MissingBreakNotice breaks={breaks} {...(link ? { link } : {})} />
       {(selectedBreaks.length > 0 || failures.length > 0) && (
         <div className="flex flex-col gap-3 rounded border border-line bg-sunken p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

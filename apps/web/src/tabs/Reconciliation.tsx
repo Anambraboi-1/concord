@@ -9,7 +9,8 @@ import {
   type Run,
   type RunSummary,
 } from "../api";
-import { BreakTable } from "../breaks";
+import { BreakTable, MissingBreakNotice } from "../breaks";
+import { useRouteQuery } from "../route";
 import {
   Addr,
   Badge,
@@ -21,6 +22,7 @@ import {
   Figures,
   IssueList,
   LOCAL_TIME_HINT,
+  Notice,
   Section,
   Skeleton,
   StatusBadge,
@@ -563,11 +565,12 @@ function MatchedMovements({ matches }: { matches: MovementMatch[] }) {
 }
 
 export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onChange: () => void }) {
-  const [selected, setSelected] = useState<number | undefined>();
+  const [query, setQuery] = useRouteQuery();
+  const selected = query.get("run");
+  const onlyBreaks = query.get("positions") !== "all";
+  const onlyStatusMismatch = query.get("status") === "mismatch";
+  const posQuery = query.get("q") ?? "";
   const [showImport, setShowImport] = useState(false);
-  const [onlyBreaks, setOnlyBreaks] = useState(true);
-  const [onlyStatusMismatch, setOnlyStatusMismatch] = useState(false);
-  const [posQuery, setPosQuery] = useState("");
   const [sortBy, setSortBy] = useState<PositionSort>("address");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [version, setVersion] = useState(0);
@@ -587,13 +590,16 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
       api<RunSummary[]>(`/assets/${asset.id}/reconciliations`),
       api<RegisterFile[]>(`/assets/${asset.id}/registers`),
     ]);
-    const id = list.some((x) => x.id === selected) ? selected : list[0]?.id;
+    const linked = list.find((x) => String(x.id) === selected);
+    const id = (linked ?? list[0])?.id;
     const run = id === undefined ? undefined : await api<Run>(`/reconciliations/${id}`);
-    return { list, registers, run };
+    return { list, registers, run, missing: selected && !linked ? selected : undefined };
   }, [asset.id, selected, version]);
   const rerun = useAction();
+  const select = (id?: number) =>
+    setQuery({ run: id?.toString(), ...(id === view.data?.run?.id ? {} : { break: undefined }) });
   const refresh = (id?: number) => {
-    setSelected(id);
+    select(id);
     setShowImport(false);
     setVersion((v) => v + 1);
     onChange();
@@ -628,6 +634,9 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
     );
   }
 
+  // A filter describes the run it was set on, so the address names both.
+  const filter = (changes: Record<string, string | undefined>) => setQuery({ run: r?.id.toString(), ...changes });
+
   // Rows the selected run's register file had turned away, kept with the file itself.
   const issues: Issue[] = registers.find((f) => f.id === r?.registerId)?.issues ?? [];
   const q = posQuery.trim().toLowerCase();
@@ -654,7 +663,7 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
         <Field label="Reconciliation">
           <select
             value={r?.id ?? ""}
-            onChange={(e) => setSelected(Number(e.target.value))}
+            onChange={(e) => select(Number(e.target.value))}
             className={`${inputClass} min-w-[280px]`}
           >
             {list.map((x) => (
@@ -691,7 +700,7 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
           registers={registers}
           runs={list}
           onSelectRun={(id) => {
-            setSelected(id);
+            select(id);
             setShowImport(false);
           }}
           latestRegisterId={registers[0]?.id}
@@ -700,6 +709,9 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
       )}
       <IssueList issues={issues} what="register" />
 
+      {view.data.missing && view.data.missing === selected && (
+        <Notice>The reconciliation this link points to was not found. The latest one is shown instead.</Notice>
+      )}
       {view.error && <ErrorNote message={`Showing what was last loaded. ${view.error}`} />}
       {r && (
         <>
@@ -735,9 +747,18 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
             }
           >
             {r.breaks.length === 0 ? (
-              <Empty title="The books agree">Every register position matches the chain at {when(r.asOf)}.</Empty>
+              <>
+                <MissingBreakNotice breaks={[]} link={{ run: String(r.id) }} />
+                <Empty title="The books agree">Every register position matches the chain at {when(r.asOf)}.</Empty>
+              </>
             ) : (
-              <BreakTable assetId={asset.id} breaks={r.breaks} onChange={refresh.bind(null, r.id)} />
+              <BreakTable
+                key={r.id}
+                assetId={asset.id}
+                breaks={r.breaks}
+                link={{ run: String(r.id) }}
+                onChange={refresh.bind(null, r.id)}
+              />
             )}
           </Section>
 
@@ -750,20 +771,24 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
                 <input
                   type="search"
                   value={posQuery}
-                  onChange={(e) => setPosQuery(e.target.value)}
+                  onChange={(e) => filter({ q: e.target.value })}
                   placeholder="Search address or holder ID…"
                   aria-label="Search positions"
                   className={`${inputClass} w-56`}
                 />
                 <label className="flex items-center gap-2 text-[13px]">
-                  <input type="checkbox" checked={onlyBreaks} onChange={(e) => setOnlyBreaks(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={onlyBreaks}
+                    onChange={(e) => filter({ positions: e.target.checked ? undefined : "all" })}
+                  />
                   Only unmatched
                 </label>
                 <label className="flex items-center gap-2 text-[13px]">
                   <input
                     type="checkbox"
                     checked={onlyStatusMismatch}
-                    onChange={(e) => setOnlyStatusMismatch(e.target.checked)}
+                    onChange={(e) => filter({ status: e.target.checked ? "mismatch" : undefined })}
                   />
                   Status mismatch
                 </label>
