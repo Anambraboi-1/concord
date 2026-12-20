@@ -4,17 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
+import { HTTPException } from "hono/http-exception";
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync as readFixture } from "node:fs";
 import { Address, Asset, StrKey, nativeToScVal, xdr } from "@stellar/stellar-sdk";
-import { Auth } from "../src/auth.js";
+import { Auth, Conflict, Forbidden, Rejected, Unauthorized } from "../src/auth.js";
 import { runCli } from "../src/cli.js";
 import { StellarSource, ChainError } from "../src/chain.js";
-import { Concord } from "../src/concord.js";
+import { Concord, Invalid, NotFound } from "../src/concord.js";
 import { loadConfig } from "../src/config.js";
 import { Db } from "../src/db.js";
 import { createServerApp, openRuntime } from "../src/main.js";
 import { CONTROL_MIGRATIONS, ORG_MIGRATIONS } from "../src/schema.js";
+import { TooMany } from "../src/security.js";
 import { Tenants, fileStore, memoryStore, type OrgStore } from "../src/tenants.js";
 import {
   Client,
@@ -3401,5 +3403,55 @@ describe("password help on /auth/config", () => {
     const res = await h.app.request("/api/auth/config");
     expect(res.headers.get("content-type")).toMatch(/application\/json/);
     expect(await res.json()).toMatchObject({ passwordHelp: text });
+  });
+});
+
+describe("the error handler", () => {
+  /** Throws `err` from a route outside /api, where the workspace catch-all would answer first. */
+  async function boom(kind: string, err: Error) {
+    const h = harness();
+    h.app.get(`/__boom/${kind}`, () => {
+      throw err;
+    });
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await h.app.request(`/__boom/${kind}`);
+      return { res, body: await res.text(), logged: [...log.mock.calls] };
+    } finally {
+      log.mockRestore();
+    }
+  }
+
+  it.each([
+    { kind: "NotFound", err: new NotFound("No such asset."), status: 404 },
+    { kind: "Invalid", err: new Invalid("That date is not valid."), status: 400 },
+    { kind: "Rejected", err: new Rejected("That cannot be done."), status: 400 },
+    { kind: "Unauthorized", err: new Unauthorized("Sign in first."), status: 401 },
+    { kind: "Forbidden", err: new Forbidden("Owners only."), status: 403 },
+    { kind: "Conflict", err: new Conflict("Already taken."), status: 409 },
+    { kind: "ChainError", err: new ChainError("The ledger did not answer.", "unavailable"), status: 502 },
+    { kind: "TooMany", err: new TooMany(5), status: 429, retryAfter: "5" },
+  ])("answers $kind with $status and its message (#767)", async ({ kind, err, status, retryAfter }) => {
+    const { res, body, logged } = await boom(kind, err);
+    expect(res.status).toBe(status);
+    expect(JSON.parse(body)).toEqual({ error: err.message });
+    expect(res.headers.get("retry-after")).toBe(retryAfter ?? null);
+    expect(logged).toEqual([]);
+  });
+
+  it("passes an HTTPException through with its own status (#767)", async () => {
+    const { res, body, logged } = await boom("HTTPException", new HTTPException(418, { message: "teapot" }));
+    expect(res.status).toBe(418);
+    expect(body).toBe("teapot");
+    expect(logged).toEqual([]);
+  });
+
+  it("answers any other error with a 500 that hides the details and logs them (#767)", async () => {
+    const err = new Error("db path /data/x");
+    const { res, body, logged } = await boom("Error", err);
+    expect(res.status).toBe(500);
+    // The whole body, so nothing from the error can ride along in another field.
+    expect(JSON.parse(body)).toEqual({ error: "Something went wrong on the server." });
+    expect(logged).toEqual([[err]]);
   });
 });
