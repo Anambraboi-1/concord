@@ -324,7 +324,9 @@ export interface RunSummary {
   asOf: string;
   createdAt: string;
   status: string;
+  /** Breaks nobody has signed off yet. The server recounts every run on a sign-off. */
   openBreaks: number;
+  summary: Run["summary"];
 }
 
 export interface Holdings {

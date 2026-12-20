@@ -1,4 +1,5 @@
 import { WarningList } from "../WarningList";
+import { RunTrends } from "../charts";
 import { useRef, useState } from "react";
 import {
   api,
@@ -742,6 +743,8 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
           </Section>
 
           {r.movement && <MatchedMovements matches={r.movement.matches ?? []} />}
+
+          <RunTrends runs={list} />
 
           <Section
             title="Positions"

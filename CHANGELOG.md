@@ -64,6 +64,8 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
   and publishes a GitHub Release with the dashboard archive, a `SHA256SUMS` file and notes grouped by
   Conventional Commit type. `scripts/release.mts` holds the checks and the notes; see "Verifying a release" in
   `SECURITY.md`.
+- Trends on the Reconciliation tab (#833): open breaks, supply difference and units on chain across
+  an asset's runs, each with a text description and a table of its values.
 - Archive a generated audit pack (#580): `POST /api/assets/:id/audit-packs` stores the pack's
   exact JSON bytes (compressed) with its digest, period, author and time;
   `GET /api/assets/:id/audit-packs` lists them and `GET /api/assets/:id/audit-packs/:packId`
