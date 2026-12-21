@@ -188,6 +188,33 @@ export interface ImportedInstruction {
   matched?: boolean;
 }
 
+export interface JournalRow {
+  ref: string;
+  date: string;
+  type: "issue" | "transfer" | "redeem" | "clawback";
+  from: string | null;
+  to: string | null;
+  units: string;
+  txHash: string | null;
+  /** Against the latest reconciliation; null when that one matched no journal. */
+  status: "matched" | "unmatched" | null;
+}
+
+export interface JournalPage {
+  /** Entries in the whole journal, not only this page. */
+  total: number;
+  entries: JournalRow[];
+}
+
+export interface JournalImport {
+  entries: number;
+  issues: Issue[];
+  added: number;
+  /** Entries already loaded under the same ref, which the import overwrote. */
+  replaced: number;
+  removed: number;
+}
+
 export interface RegisterFile {
   id: number;
   asOf: string;

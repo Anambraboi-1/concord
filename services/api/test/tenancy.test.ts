@@ -192,6 +192,8 @@ function probes(s: Seeded): Record<string, Probe> {
     "POST /api/assets/:id/instructions": p("POST", `/api/assets/${id}/instructions`, {
       csv: "ref,type,account,issued_at\n",
     }),
+    "GET /api/assets/:id/journal": p("GET", `/api/assets/${id}/journal`),
+    "DELETE /api/assets/:id/journal": p("DELETE", `/api/assets/${id}/journal`),
     "DELETE /api/assets/:id/journal/:entryRef": p("DELETE", `/api/assets/${id}/journal/J-ALPHA`),
     "DELETE /api/assets/:id/instructions/:instructionRef": p("DELETE", `/api/assets/${id}/instructions/I-ALPHA`),
     "GET /api/assets/:id/reconciliations": p("GET", `/api/assets/${id}/reconciliations`),

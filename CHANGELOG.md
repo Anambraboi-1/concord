@@ -56,6 +56,9 @@ Everything to date; Concord's history begins 2026-10 with the commits below.
 
 ### Added
 
+- The Reconciliation tab lists the loaded journal entries with their matched status, deletes one or
+  all of them, and says how many entries the last import overwrote. The API gains
+  `GET /api/assets/:id/journal` and `DELETE /api/assets/:id/journal` (#824).
 - Links to a finding (#798): the dashboard keeps the selected reconciliation run, corporate action,
   expanded break and position filters in the address, so a copied link reopens the same view. Back
   leaves the view instead of stepping through selections. See
