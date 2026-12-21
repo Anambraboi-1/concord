@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type Break, type ChainEvent } from "./api";
+import { isMessageKey, t } from "./messages";
 import { useRouteQuery } from "./route";
 import { useMe } from "./session";
 import {
@@ -18,26 +19,11 @@ import {
   when,
 } from "./ui";
 
-const LABELS: Record<string, string> = {
-  QUANTITY_MISMATCH: "Quantity mismatch",
-  MISSING_IN_REGISTER: "Not on register",
-  MISSING_ON_CHAIN: "Not on chain",
-  UNMAPPED_HOLDER: "Unmapped holder",
-  STATUS_MISMATCH: "Status mismatch",
-  SUPPLY_MISMATCH: "Supply mismatch",
-  INCOMPLETE_HISTORY: "Incomplete history",
-  UNRECORDED_MOVEMENT: "Unrecorded movement",
-  UNSETTLED_ENTRY: "Unsettled entry",
-  MOVEMENT_AMOUNT_MISMATCH: "Movement amount mismatch",
-  MISSING: "Missing",
-  SHORT: "Short",
-  EXCESS: "Excess",
-  UNEXPECTED: "Unexpected",
-  UNINSTRUCTED_CONTROL: "Uninstructed control",
-  UNEXECUTED_INSTRUCTION: "Unexecuted instruction",
-  LATE_INSTRUCTION: "Late instruction",
-  INSTRUCTION_IN_FUTURE: "Instruction dated in the future",
-};
+/** A break type in words, or the type itself when the dashboard does not know it yet. */
+function breakLabel(type: string): string {
+  const key = `break.${type}`;
+  return isMessageKey(key) ? t(key) : type;
+}
 
 function BreakEvents({ assetId, item }: { assetId: string; item: Break }) {
   const query = item.address
@@ -431,12 +417,12 @@ export function BreakTable({
           {failures.length > 0 && (
             <div className="flex flex-col gap-2 border-t border-line pt-2">
               <p className="text-xs font-medium text-bad">
-                {failures.length} break{failures.length === 1 ? "" : "s"} failed to sign off:
+                {t("signOff.failed", { count: failures.length })}
               </p>
               <ul className="list-disc space-y-1 pl-5 text-xs text-muted">
                 {failures.map((f) => (
                   <li key={f.item.key}>
-                    <span className="font-medium text-ink">{LABELS[f.item.type] ?? f.item.type}</span> ({f.item.key}):{" "}
+                    <span className="font-medium text-ink">{breakLabel(f.item.type)}</span> ({f.item.key}):{" "}
                     {f.message}
                   </li>
                 ))}
@@ -530,10 +516,10 @@ function BreakRow(props: {
             checked={props.selected}
             onChange={props.onToggleSelect}
             disabled={props.selectDisabled}
-            aria-label={`Select ${LABELS[b.type] ?? b.type}`}
+            aria-label={`Select ${breakLabel(b.type)}`}
           />
         </td>
-        <td className="font-medium">{LABELS[b.type] ?? b.type}</td>
+        <td className="font-medium">{breakLabel(b.type)}</td>
         <td>
           <div className="flex flex-col gap-0.5">
             {b.address ? (
