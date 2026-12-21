@@ -230,6 +230,65 @@ function probes(s: Seeded): Record<string, Probe> {
   };
 }
 
+/** The least role each workspace route needs, under the same names as probes(). */
+const ROLES: Record<string, "owner" | "member"> = {
+  "GET /api/org/members": "member",
+  "POST /api/org/invites": "owner",
+  "DELETE /api/org/invites/:inviteId": "owner",
+  "PATCH /api/org/members/:userId": "owner",
+  // Removing someone else; a member may still remove themselves, which is leaving.
+  "DELETE /api/org/members/:userId": "owner",
+  "PATCH /api/org": "owner",
+  "DELETE /api/org": "owner",
+  "GET /api/org/webhook": "owner",
+  "GET /api/org/settings": "member",
+  "PATCH /api/org/settings": "owner",
+  "PUT /api/org/webhook": "owner",
+  "GET /api/overview": "member",
+  "GET /api/lookup": "member",
+  "POST /api/assets": "member",
+  "GET /api/assets/:id": "member",
+  "PATCH /api/assets/:id": "member",
+  "DELETE /api/assets/:id": "owner",
+  "GET /api/assets/:id/audit-packs": "member",
+  "POST /api/assets/:id/audit-packs": "member",
+  "GET /api/assets/:id/audit-packs/:packId": "member",
+  "GET /api/activity": "member",
+  "POST /api/assets/:id/archive": "owner",
+  "POST /api/assets/:id/unarchive": "owner",
+  "POST /api/assets/:id/sync": "member",
+  "POST /api/assets/:id/rebuild": "member",
+  "GET /api/assets/:id/holdings": "member",
+  "GET /api/assets/:id/events": "member",
+  "GET /api/templates/:kind": "member",
+  "GET /api/assets/:id/registers": "member",
+  "POST /api/assets/:id/registers": "member",
+  "DELETE /api/assets/:id/registers/:registerId": "member",
+  "POST /api/assets/:id/registers/preview": "member",
+  "POST /api/assets/:id/journal/preview": "member",
+  "POST /api/assets/:id/instructions/preview": "member",
+  "POST /api/assets/:id/journal": "member",
+  "POST /api/assets/:id/instructions": "member",
+  "DELETE /api/assets/:id/journal/:entryRef": "member",
+  "DELETE /api/assets/:id/instructions/:instructionRef": "member",
+  "GET /api/assets/:id/reconciliations": "member",
+  "POST /api/assets/:id/reconciliations": "member",
+  "GET /api/reconciliations/:id": "member",
+  "GET /api/reconciliations/:id/report": "member",
+  "GET /api/assets/:id/actions": "member",
+  "POST /api/assets/:id/actions": "member",
+  "GET /api/actions/:id": "member",
+  "DELETE /api/actions/:id": "member",
+  "POST /api/actions/:id/reconcile": "member",
+  "POST /api/actions/:id/void": "member",
+  "GET /api/assets/:id/controls": "member",
+  "PUT /api/assets/:id/notes": "member",
+  "GET /api/assets/:id/notes/history": "member",
+  "PUT /api/assets/:id/notes/assignee": "member",
+  "GET /api/assets/:id/breaks": "member",
+  "GET /api/assets/:id/export": "member",
+};
+
 /** Routes that answer without a session, by design. */
 const PUBLIC = new Set([
   "GET /api/health",
@@ -300,6 +359,42 @@ describe("workspace isolation", () => {
         ...(probe.body === undefined ? {} : { body: probe.body }),
       });
       expect(res.status, name).toBe(401);
+    }
+  });
+
+  it("holds every workspace route to its documented role (#768)", async () => {
+    const s = await seed();
+    const table = probes(s);
+    const routes = workspaceRoutes(s.h);
+    // A route added without a role here fails the suite, so nobody opens one to members unawares.
+    expect(routes.filter((r) => !ROLES[r])).toEqual([]);
+    expect(Object.keys(ROLES).filter((r) => !routes.includes(r))).toEqual([]);
+
+    const invite = await s.a.json<{ link: string }>("/api/org/invites", {
+      body: { email: "mia@alpha.test", role: "member" },
+    });
+    const member = new Client(s.h.app);
+    const joined = await member.json<{ org: { id: string }; role: string }>("/api/auth/invites/accept", {
+      body: { token: invite.link.split("/invite/")[1]!, name: "Mia Member", password: "correct horse battery" },
+    });
+    expect(joined).toMatchObject({ org: { id: s.a.orgId }, role: "member" });
+
+    // Reads and writes first, then a member's deletes, then owner-only routes, so a probe that
+    // removes something cannot take it from under a later one.
+    const rank = (name: string) => (ROLES[name] === "owner" ? 2 : name.startsWith("DELETE ") ? 1 : 0);
+    for (const name of routes.sort((x, y) => rank(x) - rank(y))) {
+      const probe = table[name]!;
+      const res = await member.call(probe.path, {
+        method: probe.method,
+        ...(probe.body === undefined ? {} : { body: probe.body }),
+      });
+      if (ROLES[name] === "owner") {
+        expect(res.status, name).toBe(403);
+        // Refused for the role, not by the same-origin check, which also answers 403.
+        expect(await res.json(), name).toEqual({ error: "Only a workspace owner can do that." });
+      } else {
+        expect([401, 403], `${name} turned a member away`).not.toContain(res.status);
+      }
     }
   });
 
